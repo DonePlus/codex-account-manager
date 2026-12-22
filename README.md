@@ -1,6 +1,35 @@
 # Codex 多账号管理器（Windows）
 
-从 [GitHub Releases](https://github.com/DonePlus/codex-account-manager/releases/latest) 下载 EXE 或 ZIP，解压后双击 EXE 即可运行。把 EXE 放在可写的本地目录中。程序使用 Windows 自带的 .NET Framework 和 Windows PowerShell 5.1，账号切换和额度查询依赖已安装的 Windows 版 Codex。
+一款非官方 Windows 桌面工具，用于在自己的 Codex 账号之间切换，同时查看 5 小时和 7 天的剩余额度与恢复时间。
+
+## 下载与运行
+
+[下载 ZIP（含中文说明）](https://github.com/DonePlus/codex-account-manager/releases/download/v1.0.0/Codex-Account-Manager-v1.0.0.zip)　·　[下载单文件 EXE](https://github.com/DonePlus/codex-account-manager/releases/download/v1.0.0/Codex-Account-Manager-v1.0.0.exe)　·　[查看最新版本](https://github.com/DonePlus/codex-account-manager/releases/latest)
+
+两个下载任选其一。ZIP 请先完整解压，EXE 直接运行。GitHub 自动生成的 Source code 压缩包仅供源码构建。
+
+需要已安装的 Windows 版 Codex、Windows PowerShell 5.1 和 .NET Framework。请将程序放在当前用户可写的独立目录中。图形界面支持使用文件保存登录凭据的 ChatGPT 账号。
+
+## 第一次使用
+
+1. 在 Codex 登录第一个账号，打开管理器，核对邮箱，点击「备份当前账号」。
+2. 在 Codex 中退出并登录另一个账号，回到管理器点击「刷新全部」。确认当前邮箱已变化，再次点击「备份当前账号」。
+3. 保存工作并等待任务结束。在主窗口或看板点击目标账号的「切换」。程序会尝试关闭并重启 Codex。如果提示强制退出，仍有任务时请选择「否」。
+4. 点击「设置」调整自动刷新间隔、悬浮置顶、位置锁定和看板不透明度。最小化后，左键点击托盘图标可恢复主窗口。
+
+> **请保护本机登录数据。** 程序旁的 `data/accounts` 保存明文账号备份。不要上传、共享或同步整个目录。换电脑时先设置传输密码，仅传输加密的 `.cxpack` 文件，密码请另行传递。
+
+## 看懂额度和计时
+
+左列是 5 小时，右列是 7 天。上方黄色表示剩余额度，下方菱形右侧的黑色或灰色表示距离恢复还要等多久。5 小时每格 1 小时，7 天每格 1 天。未使用时倒计时保持满值。
+
+关闭自动刷新后，管理器每 10 秒检查当前账号的本机会话记录，其他账号显示缓存。记录可能滞后，缺少匹配数据时可点击「刷新全部」进行一次联网查询。
+
+## 从旧版本更新
+
+从系统托盘右键退出旧管理器，保留原目录和 `data` 文件夹，将新版 EXE 放到同一目录，之后从新版启动。文件名不同的情况下，请同步更新快捷方式。
+
+## 运行与构建
 
 - 只复制 EXE 可以启动管理器。跨电脑迁移时只复制加密传输包。EXE 内不包含账号、缓存或代理凭据。
 - 运行时在系统临时目录展开内置界面和脚本资源，退出时清理。更新前请先退出管理器，再替换 EXE，保留原来的 `data` 文件夹。
