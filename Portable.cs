@@ -53,7 +53,7 @@ internal static class Portable
                         if (!$ui.Bulk -or !$window.Icon) { throw 'missing assets' }
                         $meter = New-Meter
                         Update-Meter $meter @{usedPercent=0;windowDurationMins=10080} 0
-                        if ($meter.DayPart.Text -ne '7 天' -or $meter.EndTime.Text -ne '--') { throw 'unused meter' }
+                        if ($meter.DayPart.Text -ne '7 天' -or $meter.StartTime.Text -ne '—' -or $meter.EndTime.Text -ne '—') { throw 'unused meter' }
                         $cacheDir = Join-Path $root 'limits'
                         Initialize-RefreshSettings
                         if (!$ui.AutoRefresh.IsChecked -or !$ui.Interval.Text) { throw 'refresh controls' }

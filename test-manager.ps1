@@ -119,13 +119,14 @@ try {
     Assert-True ($m.Filled -eq 7) 'independent balance'
     foreach ($reset in ($now+18000),($now-1),0) {
         Update-Meter $m @{usedPercent=0;windowDurationMins=300;resetsAt=$reset} $now
-        Assert-True ($m.Value.Text -eq '100%' -and $m.Caption.Text -eq '未开始' -and $m.Countdown.Text -eq '05:00:00' -and $m.StartTime.Text -eq '--' -and $m.EndTime.Text -eq '--' -and $m.Track.Visibility -eq 'Visible') 'unused quota'
+        Assert-True ($m.Value.Text -eq '100%' -and $m.Caption.Text -eq '未开始' -and $m.Countdown.Text -eq '05:00:00' -and $m.StartTime.Text -eq '—' -and $m.EndTime.Text -eq '—' -and $m.Track.Visibility -eq 'Visible') 'unused quota'
         Assert-True ($m.TimeLeft.Width -eq 264 -and [Windows.Controls.Canvas]::GetLeft($m.CursorMark) -eq -8 -and $m.CursorMark.Stroke.ToString() -eq '#FF828B89' -and $m.CursorMark.Fill.ToString() -eq '#FFFFFFFF') 'unused cursor'
     }
     $unusedWeek = @{usedPercent=0;windowDurationMins=10080;resetsAt=$now+91000}
     foreach ($tick in $now,($now+60)) {
         Update-Meter $week $unusedWeek $tick
         Assert-True ($week.DayPart.Text -eq '7 天' -and $week.Countdown.Text -eq '00:00:00') 'full weekly countdown stays fixed'
+        Assert-True ($week.StartTime.Text -eq '—' -and $week.EndTime.Text -eq '—') 'weekly dates use a single dash'
     }
     Update-Meter $week $limits.secondary ($now+4601)
     Assert-True (!$week.DayPart.Text -and $week.Countdown.Text -eq '23:59:59') 'under one day'
@@ -134,7 +135,9 @@ try {
     Update-Meter $m $limits.primary ($now+1)
     Assert-True ($m.Countdown.Text -eq '02:09:36') 'used quota counts down'
     Update-Meter $m $limits.primary ($now+7777)
-    Assert-True ($m.Track.Visibility -eq 'Hidden' -and $m.Low.Text -eq '待更新' -and !$m.Filled) 'expired'
+    Assert-True ($m.Low.Text -eq '待更新' -and $m.Value.Text -eq '—' -and !$m.Filled) 'expired balance stays unknown'
+    Assert-True ($m.Caption.Text -eq '未开始' -and $m.Countdown.Text -eq '—' -and $m.StartTime.Text -eq '—' -and $m.EndTime.Text -eq '—') 'expired timer shows dash at boundary'
+    Assert-True ($m.Track.Visibility -eq 'Visible' -and $m.TimeLeft.Width -eq $m.Track.Width -and $m.TimeLeft.Fill.ToString() -eq '#FFABB3B1' -and [Windows.Controls.Canvas]::GetLeft($m.CursorMark) -eq -8) 'expired timer shows full grey track'
     foreach ($pct in 0,4,5,9,10,19,58,69,70,72,95,99,100) {
         Update-Meter $m @{usedPercent=(100-$pct)} $now
         $painted = @($m.Fill.Children | Where-Object { $_.Background.ToString() -ne '#FFE3E7E6' }).Count
@@ -235,6 +238,14 @@ try {
     $pos = Get-BoardPosition ([Drawing.Rectangle]::new(0,0,30,40)) $desktop 408 320 1 1
     Assert-True ($pos.X -eq 4 -and $pos.Y -eq 48) 'top left fallback'
     Initialize-Board
+    $compact = New-Meter -Compact
+    Update-Meter $compact $limits.secondary $now
+    foreach ($tick in ($now+91000),($now+91060)) {
+        Update-Meter $compact $limits.secondary $tick
+        Assert-True ($compact.Caption.Text -eq '未开始' -and !$compact.DayPart.Text -and $compact.Countdown.Text -eq '—' -and $compact.Track.Visibility -eq 'Visible') 'expired board timer clears days and keeps dash'
+    }
+    Update-Meter $compact $limits.primary $now
+    Assert-True ($compact.Caption.Text -eq '距恢复' -and $compact.Countdown.Text -eq '02:09:37') 'new snapshot resumes board timer'
     Update-Board
     $cards = $boardCards
     Assert-True ($cards.Count -eq 2 -and $cards[0].Label -match '\*\*\*' -and $cards[1].A.Value.Text -eq '91%') 'hover content'
@@ -324,12 +335,12 @@ try {
     Update-Countdown
     Update-Board
     if ($Preview) {
-        # Include an unused window alongside active and low-quota windows.
+        # Compare an expired cached window with a confirmed unused one.
         $third = Read-Identity (New-Sample 'carol')
         Add-AccountRow $third $true ([datetime]::Now)
         $secondQuota=Get-Limits $second.Key
         Save-Limits $first.Key @{planType='plus';primary=$limits.primary;secondary=$limits.secondary} $now -Realtime
-        Save-Limits $second.Key @{planType='free';primary=@{usedPercent=40;windowDurationMins=10080;resetsAt=$now+265800}}
+        Save-Limits $second.Key @{planType='free';primary=@{usedPercent=40;windowDurationMins=10080;resetsAt=$now-60}} ($now-3600)
         $script:quota.Remove($second.Key)
         Save-Limits $third.Key @{planType='business';credits=@{balance='320'};primary=@{usedPercent=0;windowDurationMins=300};secondary=@{usedPercent=42;windowDurationMins=10080;resetsAt=$now+491200}}
         Update-Countdown
@@ -350,7 +361,7 @@ try {
         $stream.Dispose()
         Add-AccountRow (Read-Identity (New-Sample 'dan')) $true ([datetime]::Now)
         Set-Status '已保存 4 个账号'
-        $ui.Monitor.Text = '已更新全部 4 个账号'
+        $ui.Monitor.Text = '已保存 4 个账号'
         $window.Content.Measure([Windows.Size]::new(1136,880))
         $window.Content.Arrange([Windows.Rect]::new(0,0,1136,880))
         $window.Content.UpdateLayout()

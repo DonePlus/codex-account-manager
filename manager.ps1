@@ -103,14 +103,15 @@ function Update-Meter($M,$Bucket,[long]$Now) {
         $M.CellColor = $color
     }
     $M.Track.Visibility = 'Hidden'
-    $M.StartTime.Text = '--'
-    $M.EndTime.Text = '--'
+    $M.StartTime.Text = '—'
+    $M.EndTime.Text = '—'
     $M.DayPart.Text = ''
     $M.Countdown.Text = ''
     $M.Caption.Text = '距恢复'
     $M.Panel.ToolTip = $null
-    if ($unused) {
-        $M.Panel.ToolTip = '未使用，恢复计时尚未开始'
+    # Only a confirmed unused window has a known full countdown.
+    if ($unused -or $expired) {
+        $M.Panel.ToolTip = if ($expired) { '上一周期已结束，额度待更新' } else { '未使用，恢复计时尚未开始' }
         $M.Track.Visibility = 'Visible'
         $M.Caption.Text = '未开始'
         $M.TimeLeft.Width = $M.Track.Width
@@ -120,7 +121,9 @@ function Update-Meter($M,$Bucket,[long]$Now) {
         $M.CursorMark.Stroke = '#828B89'
         $M.CursorMark.StrokeThickness = if ($M.Compact) { 1.5 } else { 2 }
         [Windows.Controls.Canvas]::SetLeft($M.CursorMark,-8)
-        if ($minutes -gt 0) {
+        if ($expired) {
+            $M.Countdown.Text = '—'
+        } elseif ($minutes -gt 0) {
             Set-Countdown $M ([TimeSpan]::FromMinutes($minutes))
         }
     } elseif ($end -le 0) {
@@ -129,33 +132,28 @@ function Update-Meter($M,$Bucket,[long]$Now) {
         $finish = [DateTimeOffset]::FromUnixTimeSeconds($end).ToLocalTime()
         $M.EndTime.Text = $finish.ToString('MM/dd HH:mm')
         $M.Panel.ToolTip = '恢复时间  ' + $finish.ToString('yyyy-MM-dd HH:mm:ss zzz')
-        if ($expired) {
-            $M.Caption.Text = '已到恢复时间，等待新额度'
-        } else {
-            Set-Countdown $M ([TimeSpan]::FromSeconds($seconds))
-            if ($minutes -gt 0) {
-                # Epoch seconds keep the cursor accurate across daylight-saving changes.
-                $duration = 60.0 * $minutes
-                $start = [DateTimeOffset]::FromUnixTimeSeconds($end - $duration).ToLocalTime()
-                $M.StartTime.Text = $start.ToString('MM/dd HH:mm')
-                $M.Panel.ToolTip = $start.ToString('yyyy-MM-dd HH:mm:ss zzz') + '  →  ' + $finish.ToString('yyyy-MM-dd HH:mm:ss zzz')
-                $M.Track.Visibility = 'Visible'
-                $x = $M.Track.Width * [Math]::Max(0.0,1.0-$seconds/$duration)
-                $M.TimeLeft.Width = $M.Track.Width-$x
-                $M.TimeLeft.Fill = $M.TimerColor
-                [Windows.Controls.Canvas]::SetLeft($M.TimeLeft,$x)
-                $M.CursorMark.Stroke = $M.Ink
-                $M.CursorMark.StrokeThickness = if ($M.Compact) { 1.5 } else { 2 }
-                $M.CursorMark.Visibility = if ($seconds -gt $duration) { 'Hidden' } else { 'Visible' }
-                [Windows.Controls.Canvas]::SetLeft($M.CursorMark,$x-8)
-            }
+        Set-Countdown $M ([TimeSpan]::FromSeconds($seconds))
+        if ($minutes -gt 0) {
+            # Epoch seconds keep the cursor accurate across daylight-saving changes.
+            $duration = 60.0 * $minutes
+            $start = [DateTimeOffset]::FromUnixTimeSeconds($end - $duration).ToLocalTime()
+            $M.StartTime.Text = $start.ToString('MM/dd HH:mm')
+            $M.Panel.ToolTip = $start.ToString('yyyy-MM-dd HH:mm:ss zzz') + '  →  ' + $finish.ToString('yyyy-MM-dd HH:mm:ss zzz')
+            $M.Track.Visibility = 'Visible'
+            $x = $M.Track.Width * [Math]::Max(0.0,1.0-$seconds/$duration)
+            $M.TimeLeft.Width = $M.Track.Width-$x
+            $M.TimeLeft.Fill = $M.TimerColor
+            [Windows.Controls.Canvas]::SetLeft($M.TimeLeft,$x)
+            $M.CursorMark.Stroke = $M.Ink
+            $M.CursorMark.StrokeThickness = if ($M.Compact) { 1.5 } else { 2 }
+            $M.CursorMark.Visibility = if ($seconds -gt $duration) { 'Hidden' } else { 'Visible' }
+            [Windows.Controls.Canvas]::SetLeft($M.CursorMark,$x-8)
         }
     }
     $summary = "$($M.Period.Text) 剩余 $($M.Value.Text) $($M.Low.Text) $($M.Caption.Text) $($M.DayPart.Text) $($M.Countdown.Text) $($M.EndTime.Text)"
     if ($unused) { $summary += ' 未使用' }
     if ($M.Compact) {
         $M.Period.Text = $M.Period.Text -replace '(?<=.)额度$',''
-        if ($expired) { $M.Caption.Text = '等待更新' }
     }
     [Windows.Automation.AutomationProperties]::SetName($M.Panel,$summary)
 }
