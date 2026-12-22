@@ -210,11 +210,14 @@ function Update-Board {
             $model = [pscustomobject]@{
                 Label=$label; Detail=$r.Key.Substring(0,6)
                 Stripe=$(if ($current) { '#FFDF18' } else { '#818A88' })
-                Note=$r.Note
+                Note=$r.Note; Plan=$r.Plan; More=$r.More
+                Summary=$r.Summary; SummaryTitle=$r.SummaryTitle; Balance=$r.Balance
                 A=$a; B=$b; Graphs=$graphs; Empty=$r.Empty
             }
             $line = $board.Resources['Line'].LoadContent()
             $line.DataContext = $model
+            $line.FindName('More').Tag=$r.Key
+            $line.FindName('More').Add_Click({ param($sender,$e) Show-QuotaDetails $sender })
             $button = $line.FindName('Action')
             if ($current) {
                 $line.FindName('Active').Visibility = 'Visible'

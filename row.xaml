@@ -5,14 +5,25 @@
   <Grid Margin="28,12,22,14">
    <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="2.3*" MaxWidth="624"/><ColumnDefinition Width="132"/></Grid.ColumnDefinitions>
    <StackPanel VerticalAlignment="Center" Margin="0,0,14,0">
-    <TextBlock Name="Label" TextWrapping="Wrap" MaxHeight="48" Margin="0,0,0,8" FontWeight="Bold" FontSize="16" TextTrimming="CharacterEllipsis"/>
+    <DockPanel Margin="0,0,0,8">
+     <TextBlock Name="Plan" DockPanel.Dock="Right" Background="#E3E7E6" Padding="6,1" MaxWidth="108" TextTrimming="CharacterEllipsis" FontFamily="Consolas" FontWeight="Bold" FontSize="13" VerticalAlignment="Center"/>
+     <TextBlock Name="Label" TextWrapping="Wrap" MaxHeight="48" Margin="0,0,8,0" FontWeight="Bold" FontSize="16" TextTrimming="CharacterEllipsis"/>
+    </DockPanel>
     <TextBlock Name="Detail" TextWrapping="Wrap" FontSize="12" Foreground="#555F63" TextTrimming="CharacterEllipsis"/>
     <TextBlock Name="Stamp" TextWrapping="Wrap" FontSize="12" Margin="0,3,0,0" Foreground="#555F63" TextTrimming="CharacterEllipsis"/>
+    <Button Name="More" Visibility="Collapsed" HorizontalAlignment="Left" Margin="0,5,0,0" MinHeight="22" Padding="5,0" FontSize="12" BorderBrush="Transparent" Background="#F5F6F2"/>
     <TextBlock Name="Note" FontSize="12" Margin="0,3,0,0" TextWrapping="Wrap" Visibility="Collapsed"/>
    </StackPanel>
    <Viewbox Grid.Column="1" VerticalAlignment="Center" StretchDirection="DownOnly">
    <StackPanel Width="624" Name="Graphs">
-    <TextBlock Name="Empty" Foreground="#555F63" Text="暂无额度记录"/>
+    <StackPanel Name="Summary" Visibility="Collapsed" Margin="28,0">
+     <Grid>
+      <TextBlock Name="SummaryTitle" FontWeight="Bold" VerticalAlignment="Center"/>
+      <TextBlock Name="Balance" FontFamily="Consolas" FontWeight="Bold" FontSize="28" HorizontalAlignment="Right"/>
+     </Grid>
+     <Border Height="1" Background="#DCE1E0" Margin="0,5"/>
+     <TextBlock Name="Empty" Foreground="#555F63" FontSize="12"/>
+    </StackPanel>
    </StackPanel>
    </Viewbox>
    <Button Name="Action" Grid.Column="2" VerticalAlignment="Center" Margin="6,0" Padding="8,6" FontSize="18"

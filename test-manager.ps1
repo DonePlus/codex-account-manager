@@ -303,11 +303,34 @@ try {
     Assert-True ($board.Content.Opacity -eq 0.65 -and $board.FindName('Tint').Background.Color.A -lt 255) 'restore glass on leave'
     $slider.Value=80
     $boardSaveTimer.Stop()
+    $sample='{"rateLimitsByLimitId":{"codex":{"planType":"pro","primary":{"usedPercent":22,"windowDurationMins":120},"credits":{"balance":"0"}},"fast":{"secondary":{"usedPercent":25,"windowDurationMins":1440}}}}' | ConvertFrom-Json
+    $parsed=Convert-OnlineLimits $sample 'unknown'
+    Assert-True ($parsed.planType -eq 'PRO' -and $parsed.extra.Count -eq 1 -and $parsed.extra[0].secondary.windowDurationMins -eq 1440) 'online plan and extra windows'
+    $firstRow=$displayRows[0]
+    $originalQuota=Get-Limits $firstRow.Key
+    Save-Limits $firstRow.Key $parsed
+    Update-Countdown
+    Update-Board
+    Assert-True ($firstRow.More.Content -match '另 1' -and $firstRow.Primary.Period.Text -eq '2小时额度' -and $firstRow.Primary.Panel.HorizontalAlignment -eq 'Center' -and $boardCards[0].Plan.Text -eq 'PRO') 'single window and more'
+    $creditsOnly=Convert-OnlineLimits @{rateLimits=@{credits=@{balance='0'}}} 'enterprise'
+    Save-Limits $firstRow.Key $creditsOnly
+    Update-Countdown
+    Update-Board
+    Assert-True ($boardCards[0].Balance.Text -eq '0' -and $firstRow.Plan.Text -eq 'ENTERPRISE' -and $firstRow.Summary.Visibility -eq 'Visible') 'zero credit balance'
+    Save-Limits $firstRow.Key (Convert-OnlineLimits @{} 'edu')
+    Update-Countdown
+    Assert-True ($firstRow.Balance.Text -eq '--' -and $firstRow.Plan.Text -eq 'EDU') 'no invented balance'
+    Save-Limits $firstRow.Key $originalQuota.Data
+    Update-Countdown
+    Update-Board
     if ($Preview) {
         # Include an unused window alongside active and low-quota windows.
         $third = Read-Identity (New-Sample 'carol')
         Add-AccountRow $third $true ([datetime]::Now)
-        Save-Limits $third.Key @{primary=@{usedPercent=0;windowDurationMins=300};secondary=@{usedPercent=42;windowDurationMins=10080;resetsAt=$now+491200}}
+        $secondQuota=Get-Limits $second.Key
+        Save-Limits $first.Key @{planType='plus';primary=$limits.primary;secondary=$limits.secondary}
+        Save-Limits $second.Key @{planType='free';primary=@{usedPercent=40;windowDurationMins=10080;resetsAt=$now+265800}}
+        Save-Limits $third.Key @{planType='business';credits=@{balance='320'};primary=@{usedPercent=0;windowDurationMins=300};secondary=@{usedPercent=42;windowDurationMins=10080;resetsAt=$now+491200}}
         Update-Countdown
         Set-Status '已保存 3 个账号'
         $ui.Monitor.Text = '已更新全部 3 个账号'
@@ -338,6 +361,8 @@ try {
         $enc.Save($stream)
         [IO.File]::WriteAllBytes("$PSScriptRoot\waymark-preview.png",$stream.ToArray())
         $stream.Dispose()
+        Save-Limits $first.Key $originalQuota.Data
+        Save-Limits $second.Key $secondQuota.Data
         Show-Accounts
     }
     # Exercise the real resize hooks without moving the pointer.
@@ -512,6 +537,11 @@ public static class CardDrag {
     Write-AtomicFile $file ([Text.Encoding]::UTF8.GetBytes(($meta,$line,'{"unfinished"' -join [char]10)))
     Update-LocalLimits
     $local=Get-Limits $live.Key
+    $otherLine=$line.Replace('"codex"','"fast"').Replace('"primary"','"plan_type":"pro","credits":{"balance":"12"},"primary"')
+    $probe=@{Extras=@{};LoginTime=0}
+    Write-AtomicFile $file ([Text.Encoding]::UTF8.GetBytes(($meta,$otherLine,$line -join [char]10)))
+    $result=Read-SessionLimits (Get-Item $file) $live 0 $probe
+    Assert-True ($result.Data.primary.usedPercent -eq 31 -and $probe.Extras.fast.planType -eq 'PRO' -and $probe.Extras.fast.credits.balance -eq '12') 'offline extras and plan'
     Assert-True ($local.Local -and $local.Data.primary.usedPercent -eq 31 -and $local.Data.primary.resetsAt -eq 1767240000 -and !$rpc) 'local session without network'
     $live.UserId='another-user'
     Assert-True (!(Read-SessionLimits (Get-Item $file) $live 0)) 'ignore another user'
@@ -530,6 +560,21 @@ public static class CardDrag {
     Assert-True (!(Read-SessionLimits (Get-Item $file) $live 0)) 'ignore another workspace'
     $live.Workspace='workspace'
     Assert-True (!(Read-SessionLimits (Get-Item $file) $live $local.Time)) 'ignore stale local record'
+    $stamp=[DateTimeOffset]::UtcNow.AddSeconds(-10)
+    [IO.File]::SetLastWriteTimeUtc($authFile,$stamp.AddMinutes(-1).UtcDateTime)
+    $extraEvent=$otherLine.Replace('2026-01-01T00:00:00Z',$stamp.ToString('o'))
+    $mainEvent=$line.Replace('2026-01-01T00:00:00Z',$stamp.AddSeconds(1).ToString('o')).Replace('"primary"','"plan_type":"pro","primary"')
+    Write-AtomicFile $file ([Text.Encoding]::UTF8.GetBytes(($meta,$extraEvent,$mainEvent -join [char]10)))
+    Update-LocalLimits
+    $script:quota.Remove($live.Key)
+    $loaded=Get-Limits $live.Key
+    Assert-True ($loaded.Data.planType -eq 'PRO' -and $loaded.Data.extra[0].credits.balance -eq '12') 'offline plan and extra persisted'
+    $newExtra=$extraEvent.Replace($stamp.ToString('o'),$stamp.AddSeconds(2).ToString('o')).Replace('"12"','"15"')
+    Write-AtomicFile $file ([Text.Encoding]::UTF8.GetBytes(($meta,$newExtra -join [char]10)))
+    Update-LocalLimits
+    $script:quota.Remove($live.Key)
+    $updated=Get-Limits $live.Key
+    Assert-True ($updated.Time -eq $loaded.Time -and $updated.Data.extra[0].credits.balance -eq '15' -and $updated.Data.primary.usedPercent -eq 31) 'independent offline timestamps'
     'PASS: offline quota, native card snapping, paging, lock, opaque hover, board switch, stable order, refresh controls, persistence, manual refresh, paired meters, countdown states, transfer password, authenticated import, batch merge, proxy, icon alignment, hover, pin, resize, restored board geometry, WPF layout, portable JSON, legacy import, all account queries, independent failures and cache, switch, rotation, rollback, timeout and corrupt backup'
 } finally {
     if ((Split-Path $testRoot -Leaf) -match '^codex-manager-test-[0-9a-f]{32}$' -and (Test-Path -LiteralPath $testRoot)) {

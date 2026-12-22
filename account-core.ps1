@@ -37,7 +37,9 @@ function Read-Identity([byte[]]$Bytes) {
     $label = if ($email) { $email } else { 'ChatGPT 用户' }
     $userId = $access.'https://api.openai.com/auth'.chatgpt_user_id
     if (!$userId) { $userId = $claims.'https://api.openai.com/auth'.chatgpt_user_id }
-    [pscustomobject]@{ Key=$key; Email=$email; Label=$label; Digest=(Get-Sha256Hex $Bytes); UserId=$userId; Workspace=$t.account_id }
+    $plan=$access.'https://api.openai.com/auth'.chatgpt_plan_type
+    if (!$plan) { $plan=$claims.'https://api.openai.com/auth'.chatgpt_plan_type }
+    [pscustomobject]@{ Key=$key; Email=$email; Label=$label; Digest=(Get-Sha256Hex $Bytes); UserId=$userId; Workspace=$t.account_id; PlanType=$plan }
 }
 function Get-LiveAccount {
     $config = Join-Path $rootDir 'config.toml'
@@ -202,9 +204,10 @@ function Open-Desktop {
         Start-Process explorer.exe -ArgumentList "shell:AppsFolder\$appId"
     }
 }
-function Save-Limits($Key,$Limits,[long]$LocalTime=0) {
+function Save-Limits($Key,$Limits,[long]$LocalTime=0,[switch]$KeepSource) {
     $time = if ($LocalTime) { $LocalTime } else { [DateTimeOffset]::Now.ToUnixTimeSeconds() }
     $record = [pscustomobject]@{ Key=$Key; Time=$time; Data=$Limits; Local=[bool]$LocalTime }
+    if ($KeepSource) { $record.Local=[bool]$quota[$Key].Local }
     $script:quota[$Key] = $record
     $json = ConvertTo-Json -InputObject $record -Depth 8 -Compress
     Write-AtomicFile (Join-Path $cacheDir "$Key.json") ([Text.Encoding]::UTF8.GetBytes($json))

@@ -56,11 +56,20 @@
         </ControlTemplate>
        </Button.Template>
       </Button>
-      <TextBlock DockPanel.Dock="Right" Text="{Binding Note.Text}" MaxWidth="108" TextTrimming="CharacterEllipsis" Foreground="{Binding Note.Foreground}" Visibility="{Binding Note.Visibility}"
+      <TextBlock Text="{Binding Plan.Text}" Visibility="{Binding Plan.Visibility}" Background="#E3E7E6" FontFamily="Consolas" FontSize="11" FontWeight="Bold" Padding="6,1" Margin="0,0,6,0" VerticalAlignment="Center" MaxWidth="86" TextTrimming="CharacterEllipsis"/>
+      <Button Name="More" DockPanel.Dock="Right" Content="{Binding More.Content}" Visibility="{Binding More.Visibility}" Background="#F5F6F2" BorderThickness="0" FontSize="11" Padding="4,0" Cursor="Hand"/>
+      <TextBlock DockPanel.Dock="Right" Text="{Binding Note.Text}" MaxWidth="74" TextTrimming="CharacterEllipsis" Foreground="{Binding Note.Foreground}" Visibility="{Binding Note.Visibility}"
                  FontSize="11" VerticalAlignment="Center" ToolTip="{Binding Note.Text}"/>
       <TextBlock Text="{Binding Label}" ToolTip="{Binding Detail}" TextTrimming="CharacterEllipsis" FontWeight="Bold" FontSize="13" VerticalAlignment="Center"/>
      </DockPanel>
-     <TextBlock Grid.Row="1" VerticalAlignment="Center" Text="{Binding Empty.Text}" Visibility="{Binding Empty.Visibility}" Foreground="#555F63"/>
+     <StackPanel Grid.Row="1" VerticalAlignment="Center" Visibility="{Binding Summary.Visibility}">
+      <Grid>
+       <TextBlock Text="{Binding SummaryTitle.Text}" FontWeight="Bold" VerticalAlignment="Center"/>
+       <TextBlock Text="{Binding Balance.Text}" FontFamily="Consolas" FontWeight="Bold" FontSize="20" HorizontalAlignment="Right"/>
+      </Grid>
+      <Border Height="1" Background="#DCE1E0" Margin="0,5"/>
+      <TextBlock Text="{Binding Empty.Text}" Foreground="#555F63" TextWrapping="Wrap"/>
+     </StackPanel>
      <Viewbox Grid.Row="1" Stretch="Uniform"><ContentPresenter Content="{Binding Graphs}"/></Viewbox>
     </Grid>
    </Border>

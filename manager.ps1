@@ -167,6 +167,58 @@ function Update-MeterPair($Primary,$Secondary,$Data,[long]$Now) {
     $Secondary.Panel.HorizontalAlignment = if ($both) {'Right'} else {'Center'}
     $Primary.Divider.Visibility = if ($both) { 'Visible' } else { 'Hidden' }
 }
+function Show-QuotaDetails($Button) {
+    $data=(Get-Limits $Button.Tag).Data
+    $menu=[Windows.Controls.ContextMenu]::new()
+    $menu.PlacementTarget=$Button
+    $menu.Placement='Bottom'
+    foreach ($group in @($data)+@($data.extra)) {
+        if (!$group) { continue }
+        $text=@()
+        $balance=Get-CreditLabel $group.credits
+        if ($balance) { $text+="可用积分  $balance" }
+        if ($group -ne $data) {
+            foreach ($slot in 'primary','secondary') {
+                $b=$group.$slot
+                if ($null -eq $b.usedPercent) { continue }
+                $meter=New-Meter
+                Update-Meter $meter $b ([DateTimeOffset]::Now.ToUnixTimeSeconds())
+                $text+="$($meter.Period.Text)  $($meter.Value.Text)    $($meter.Caption.Text) $($meter.DayPart.Text) $($meter.Countdown.Text)"
+            }
+        }
+        if (!$text.Count) { continue }
+        $title=if ($group.limitId) { $group.limitId } else { 'Codex' }
+        if ($group.recordedAt) { $title+='  ·  '+[DateTimeOffset]::FromUnixTimeSeconds($group.recordedAt).LocalDateTime.ToString('MM/dd HH:mm') }
+        $entry=[Windows.Controls.MenuItem]::new()
+        $entry.Header=$title+[Environment]::NewLine+($text -join [Environment]::NewLine)
+        [void]$menu.Items.Add($entry)
+    }
+    if ($menu.Items.Count) { $menu.IsOpen=$true }
+}
+function Update-PlanSummary($Item,$Record) {
+    $data=$Record.Data
+    $plan=Get-PlanLabel $data.planType
+    if (!$plan) { $plan=Get-PlanLabel $Item.Who.PlanType }
+    $Item.Plan.Text=$plan
+    $Item.Plan.ToolTip=$plan
+    $Item.Plan.Visibility=if ($plan) {'Visible'} else {'Collapsed'}
+    $hasWindows=$null -ne $data.primary.usedPercent -or $null -ne $data.secondary.usedPercent
+    $balance=Get-CreditLabel $data.credits
+    $count=$data.extra.Count
+    $Item.More.Content=if ($count) { "另 $count 项  ›" } elseif ($balance -and $hasWindows) { "$balance 积分" } else { '' }
+    $Item.More.Visibility=if ($Item.More.Content) {'Visible'} else {'Collapsed'}
+    $Item.More.ToolTip='查看积分和其他额度'
+    $Item.Empty.Visibility=if ($hasWindows) {'Collapsed'} else {'Visible'}
+    $Item.Summary.Visibility=$Item.Empty.Visibility
+    $Item.SummaryTitle.Text=if ($balance) { '可用积分' } elseif ($count) { '其他额度' } else { '暂无额度数据' }
+    $Item.Balance.Text=if ($balance) { $balance } else { '--' }
+    $Item.Empty.Text=if ($balance) { '未提供恢复周期' }
+        elseif ($count) { '点击「另 '+$count+' 项」查看其他额度' }
+        elseif ($Item.Failure) { '本次查询失败，暂无历史额度' }
+        elseif ($Item.Phase) { '正在获取额度…' }
+        elseif ($Record) { '暂无额度数据，未返回额度或积分' }
+        else { '暂无额度记录，请刷新' }
+}
 function Update-Countdown {
     $now = [DateTimeOffset]::Now.ToUnixTimeSeconds()
     foreach ($item in $displayRows) {
@@ -177,12 +229,10 @@ function Update-Countdown {
         $item.Limits = $rec.Data
         $item.MeterTime = $now
         Update-MeterPair $item.Primary $item.Secondary $item.Limits $now
-        if ($null -eq $rec.Data.primary.usedPercent -and $null -eq $rec.Data.secondary.usedPercent) {
-            $item.Empty.Visibility = 'Visible'
-            $item.Empty.Text = if ($item.Failure) { '本次查询失败，暂无历史额度' } elseif ($item.Phase) { '正在获取额度…' } else { '暂无额度记录，请刷新' }
+        Update-PlanSummary $item $rec
+        if (!$rec) {
             $item.Stamp.Text = ''
         } else {
-            $item.Empty.Visibility = 'Collapsed'
             $prefix = if ($rec.Local) { '本机记录  ' } elseif ($item.Phase) { '上次查询  ' } else { '查询  ' }
             $item.Stamp.Text = $prefix + [DateTimeOffset]::FromUnixTimeSeconds($rec.Time).LocalDateTime.ToString('MM/dd HH:mm:ss')
         }
@@ -210,7 +260,13 @@ function Add-AccountRow($Account,[bool]$Saved,$Date) {
     $secondary = New-Meter
     $graphs = $row.FindName('Graphs')
     Add-MeterPair $graphs $primary $secondary
+    $more=$row.FindName('More')
+    $more.Tag=$Account.Key
+    $more.Add_Click({ param($sender,$e) Show-QuotaDetails $sender })
     $script:displayRows += @{ Key=$Account.Key; Who=$Account; Phase=''; Failure=''; Note=$row.FindName('Note'); Primary=$primary; Secondary=$secondary; Empty=$row.FindName('Empty'); Stamp=$row.FindName('Stamp') }
+    $displayRows[-1].Plan=$row.FindName('Plan')
+    $displayRows[-1].More=$more
+    foreach ($part in 'Summary','SummaryTitle','Balance') { $displayRows[-1][$part]=$row.FindName($part) }
     [void]$ui.Rows.Children.Add($row)
 }
 function Show-Accounts {

@@ -15,6 +15,53 @@ function Send-ExternalAccount {
     $rpc.Process.StandardInput.WriteLine((ConvertTo-Json -InputObject $req -Compress -Depth 4))
 }
 $script:rpc = $null
+function Get-PlanLabel($Plan) {
+    if ($Plan -and $Plan -ne 'unknown' -and $Plan -match '^[a-z][a-z0-9_-]{0,23}$') {
+        return ([string]$Plan).ToUpperInvariant()
+    }
+}
+function Get-CreditLabel($Credits) {
+    if ($Credits.unlimited -eq $true) { return '不限量' }
+    if ([string]$Credits.balance -match '^-?\d+(\.\d+)?$') { return [string]$Credits.balance }
+}
+function Convert-QuotaGroup($Source,$Id) {
+    $group=@{limitId=$Id}
+    foreach ($slot in 'primary','secondary') {
+        $bucket=$Source.$slot
+        $pct=$bucket.usedPercent
+        if ($null -eq $pct) { $pct=$bucket.used_percent }
+        if ([string]::IsNullOrWhiteSpace([string]$pct) -or [string]$pct -notmatch '^\d+(\.\d+)?$' -or [double]$pct -gt 100) { continue }
+        $duration=$bucket.windowDurationMins
+        if (!$duration) { $duration=$bucket.window_minutes }
+        $reset=$bucket.resetsAt
+        if (!$reset) { $reset=$bucket.resets_at }
+        $group[$slot]=@{usedPercent=[double]$pct;windowDurationMins=[int]$duration;resetsAt=[long]$reset}
+    }
+    $group.planType=Get-PlanLabel $Source.planType
+    if (!$group.planType) { $group.planType=Get-PlanLabel $Source.plan_type }
+    if (Get-CreditLabel $Source.credits) {
+        $group.credits=@{balance=$Source.credits.balance;unlimited=($Source.credits.unlimited -eq $true)}
+    }
+    return $group
+}
+function Convert-OnlineLimits($Result,$Plan) {
+    $map=$Result.rateLimitsByLimitId
+    $base=$map.codex
+    if (!$base) { $base=$Result.rateLimits }
+    $id=if ($base.limitId) { $base.limitId } else { 'codex' }
+    $data=Convert-QuotaGroup $base $id
+    if (!$data.planType) { $data.planType=Get-PlanLabel $Plan }
+    if (!$data.credits -and (Get-CreditLabel $Result.rateLimits.credits)) { $data.credits=$Result.rateLimits.credits }
+    $names=if ($map -is [Collections.IDictionary]) { $map.Keys } elseif ($map) { $map.PSObject.Properties.Name }
+    $data.extra=@(foreach ($name in $names) {
+        if ($name -eq $id -or $name -eq 'codex') { continue }
+        $group=Convert-QuotaGroup $map.$name $name
+        $group.recordedAt=[DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+        if (!$data.planType) { $data.planType=$group.planType }
+        if ($group.primary -or $group.secondary -or $group.credits) { $group }
+    })
+    return $data
+}
 # Read only the metadata and a bounded tail. An active writer can leave a partial final line.
 function Read-SessionLimits($File,$Who,[long]$After,$Anchor=$null) {
     $stream = [IO.File]::Open($File.FullName,'Open','Read','ReadWrite,Delete')
@@ -32,25 +79,34 @@ function Read-SessionLimits($File,$Who,[long]$After,$Anchor=$null) {
             $lines = $tail.ReadToEnd().Split([char]10)
         } finally { $tail.Dispose() }
     } finally { $stream.Dispose() }
+    $candidate=$null
     for ($i=$lines.Count-1;$i -ge 0;$i--) {
         $line=$lines[$i]
         if (!$line.Contains('"token_count"') -or !$line.Contains('"rate_limits"')) { continue }
         try {
             $event = $line | ConvertFrom-Json
             $r = $event.payload.rate_limits
-            if ($event.type -ne 'event_msg' -or $event.payload.type -ne 'token_count' -or $r.limit_id -ne 'codex') { continue }
+            if ($event.type -ne 'event_msg' -or $event.payload.type -ne 'token_count' -or !$r) { continue }
             $stamp = [DateTimeOffset]::Parse($event.timestamp).ToUnixTimeSeconds()
-            if ($stamp -le $After) { return }
+            if ($stamp -le $After) { break }
             if ($stamp -gt [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()) { continue }
-            $data=@{}
-            foreach ($slot in 'primary','secondary') {
-                $b=$r.$slot
-                if ($null -eq $b.used_percent -or $b.window_minutes -le 0) { continue }
-                $used=[double]$b.used_percent
-                if ($used -lt 0 -or $used -gt 100) { continue }
-                $data[$slot]=@{usedPercent=$used;windowDurationMins=[int]$b.window_minutes;resetsAt=[long]$b.resets_at}
+            $id=if ($r.limit_id) { $r.limit_id } else { 'codex' }
+            $data=Convert-QuotaGroup $r $id
+            if (!$data.primary -and !$data.secondary -and !$data.credits) {
+                if ($data.planType -and $creator -and $stamp -ge $Anchor.LoginTime -and $null -ne $Anchor.Extras -and $stamp -gt $Anchor.PlanTime) {
+                    $Anchor.Plan=$data.planType
+                    $Anchor.PlanTime=$stamp
+                }
+                continue
             }
-            if (!$data.Count) { continue }
+            if ($id -ne 'codex') {
+                if ($creator -and $stamp -ge $Anchor.LoginTime -and $null -ne $Anchor.Extras -and $stamp -gt $Anchor.Extras[$id].recordedAt) {
+                    $data.recordedAt=$stamp
+                    $Anchor.Extras[$id]=$data
+                }
+                continue
+            }
+            if ($candidate) { continue }
             # A resumed thread keeps its original creator. Reject conflicting
             # active windows even when the thread was created by this login.
             $matched=@()
@@ -69,9 +125,11 @@ function Read-SessionLimits($File,$Who,[long]$After,$Anchor=$null) {
                     }
                 }
             }
-            return @{Time=$stamp;Data=$data}
+            $candidate=@{Time=$stamp;Data=$data}
+            if (!$creator -or $null -eq $Anchor.Extras) { break }
         } catch { continue }
     }
+    return $candidate
 }
 function Update-LocalLimits {
     $script:nextLocalRead=[DateTime]::UtcNow.AddSeconds(3)
@@ -82,6 +140,7 @@ function Update-LocalLimits {
         $after=[long]$cached.Time
         $anchorInfo=@{
             Data=$cached.Data
+            Extras=@{}
             LoginTime=[DateTimeOffset]::new([IO.File]::GetLastWriteTimeUtc($authFile)).ToUnixTimeSeconds()
             Others=@(foreach ($row in $displayRows) {
                 if ($row.Key -ne $live.Key) { (Get-Limits $row.Key).Data }
@@ -94,11 +153,26 @@ function Update-LocalLimits {
         if ($signature -eq $script:lastLocalScan) { return }
         $retry=$false
         foreach ($file in $files) {
-            if ([DateTimeOffset]::new($file.LastWriteTimeUtc).ToUnixTimeSeconds() -le $after) { break }
-            try { $candidate=Read-SessionLimits $file $live $after $anchorInfo } catch { $retry=$true; continue }
-            if ($candidate) { $best=$candidate; $after=$candidate.Time }
+            if ([DateTimeOffset]::new($file.LastWriteTimeUtc).ToUnixTimeSeconds() -le $cached.Time) { break }
+            try { $candidate=Read-SessionLimits $file $live ([long]$cached.Time) $anchorInfo } catch { $retry=$true; continue }
+            if ($candidate -and $candidate.Time -gt $after) { $best=$candidate; $after=$candidate.Time }
         }
-        if ($best -and (Get-LiveAccount).Key -eq $live.Key) { Save-Limits $live.Key $best.Data $best.Time }
+        if (($best -or $anchorInfo.Extras.Count -or $anchorInfo.Plan) -and (Get-LiveAccount).Key -eq $live.Key) {
+            $data=if ($best) { $best.Data } else {
+                @{primary=$cached.Data.primary;secondary=$cached.Data.secondary;credits=$cached.Data.credits;planType=$cached.Data.planType}
+            }
+            if ($anchorInfo.PlanTime -gt $after) { $data.planType=$anchorInfo.Plan }
+            if (!$data.planType) { $data.planType=$cached.Data.planType }
+            foreach ($prior in $cached.Data.extra) {
+                if ($prior.limitId -and [long]$prior.recordedAt -gt [long]$anchorInfo.Extras[$prior.limitId].recordedAt) {
+                    $anchorInfo.Extras[$prior.limitId]=$prior
+                }
+            }
+            $data.extra=@($anchorInfo.Extras.Values | Sort-Object { $_.recordedAt } -Descending)
+            if (!$data.planType -and $data.extra.Count) { $data.planType=$data.extra[0].planType }
+            if (!$after) { $after=[Math]::Max([long]$anchorInfo.PlanTime,[long]$data.extra[0].recordedAt) }
+            Save-Limits $live.Key $data $after -KeepSource:(!$best -and $null -ne $cached)
+        }
         if (!$retry) { $script:lastLocalScan=$signature }
     } catch { return }
 }
@@ -175,14 +249,12 @@ function Receive-LimitResult {
             2 {
                 $account = $msg.result.account
                 if (!$account -or ($rpc.Who.Email -and $account.email -ne $rpc.Who.Email)) { throw '客户端账号不匹配或未登录。' }
+                $rpc.Plan=$account.planType
                 $p.StandardInput.WriteLine('{"id":3,"method":"account/rateLimits/read"}')
             }
             3 {
                 if (!$rpc.Dir -and (Get-LiveAccount).Key -ne $rpc.Who.Key) { throw '账号已变化，请刷新。' }
-                $limits = $msg.result.rateLimitsByLimitId.codex
-                if (!$limits) { $limits = $msg.result.rateLimits }
-                if (!$limits.primary -and !$limits.secondary) { throw '当前套餐没有可显示的额度窗口。' }
-                return $limits
+                return Convert-OnlineLimits $msg.result $rpc.Plan
             }
         }
     }
