@@ -4,7 +4,7 @@
 
 ## 下载与运行
 
-[下载 ZIP（含中文说明）](https://github.com/DonePlus/codex-account-manager/releases/download/v1.0.0/Codex-Account-Manager-v1.0.0.zip)　·　[下载单文件 EXE](https://github.com/DonePlus/codex-account-manager/releases/download/v1.0.0/Codex-Account-Manager-v1.0.0.exe)　·　[查看最新版本](https://github.com/DonePlus/codex-account-manager/releases/latest)
+[下载 ZIP（含中文说明）](https://github.com/DonePlus/codex-account-manager/releases/download/v1.0.1/Codex-Account-Manager-v1.0.1.zip)　·　[下载单文件 EXE](https://github.com/DonePlus/codex-account-manager/releases/download/v1.0.1/Codex-Account-Manager-v1.0.1.exe)　·　[查看最新版本](https://github.com/DonePlus/codex-account-manager/releases/latest)
 
 两个下载任选其一。ZIP 请先完整解压，EXE 直接运行。GitHub 自动生成的 Source code 压缩包仅供源码构建。
 
@@ -23,7 +23,7 @@
 
 左列是 5 小时，右列是 7 天。上方黄色表示剩余额度，下方菱形右侧的黑色或灰色表示距离恢复还要等多久。5 小时每格 1 小时，7 天每格 1 天。未使用时倒计时保持满值。
 
-关闭自动刷新后，管理器每 10 秒检查当前账号的本机会话记录，其他账号显示缓存。记录可能滞后，缺少匹配数据时可点击「刷新全部」进行一次联网查询。
+关闭自动刷新后，管理器每 3 秒检查当前账号的本机会话记录，其他账号显示缓存。记录可能滞后，缺少匹配数据时可点击「刷新全部」进行一次联网查询。
 
 ## 从旧版本更新
 
@@ -96,7 +96,7 @@
 管理器通过本机 Codex app-server 的 account/read 和 account/rateLimits/read 接口逐一查询当前账号及本机已保存的账号。左右两列等宽，按周期显示剩余额度与恢复计时，下方分别显示本地周期开始和恢复时间。倒计时超过或等于一天时单独显示天数。
 
 - 「设置 → 自动刷新额度」默认开启。启动、导入、备份或切换后开始查询，每轮结束后默认等待 5 分钟再查。下拉框可选 1、5、10、15、30、60 分钟，也可输入 1 到 1440 的整数分钟，按回车确认。修改间隔后重新计时。
-- 关闭自动刷新后不自动联网，每 10 秒检查当前账号的本地会话记录，倒计时每秒更新。管理器检查最近修改的 20 个会话文件末尾各 512 KiB，仅采用用户和工作区均匹配、且新于缓存的 Codex 额度记录，标注原始记录时间。没有匹配记录时保留缓存。其他账号只显示缓存。主窗口「刷新全部」及托盘「刷新全部额度」仍可查询一次。重新开启会立即查询。
+- 关闭自动刷新后不自动联网，每 3 秒检查当前账号的本地会话记录，倒计时每秒更新。管理器检查最近修改的 20 个会话文件末尾各 512 KiB，仅采用新于缓存的 Codex 额度记录。续聊旧会话时，若创建者与当前账号不同，则要求记录不早于登录文件的修改时间，且至少一个有效额度周期的恢复时间与当前缓存吻合，所有有效周期均无冲突，其他账号缓存也无相同恢复时间。此时按周期推断归属，标注原始记录时间。没有匹配记录时保留缓存。其他账号只显示缓存。主窗口「刷新全部」及托盘「刷新全部额度」仍可查询一次。重新开启会立即查询。
 - 开关和间隔保存在程序旁的 `data\refresh.json`，重启后沿用。脚本版与同目录的便携版共用设置。
 
 其他账号通过独立的 CODEX_HOME 和临时 app-server 在内存中使用备份的访问令牌查询，不替换桌面登录文件，不使用备份的刷新令牌。旧版 .cxpack 需先导入本机列表。访问令牌失效时需重新授权并更新备份。单个账号查询失败不会中断其他账号，失败行会标出原因和上次查询时间，恢复时间已过时标记待更新，不推断恢复后的额度。接口说明见 [Codex App Server](https://developers.openai.com/codex/app-server)。

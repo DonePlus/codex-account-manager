@@ -515,6 +515,16 @@ public static class CardDrag {
     Assert-True ($local.Local -and $local.Data.primary.usedPercent -eq 31 -and $local.Data.primary.resetsAt -eq 1767240000 -and !$rpc) 'local session without network'
     $live.UserId='another-user'
     Assert-True (!(Read-SessionLimits (Get-Item $file) $live 0)) 'ignore another user'
+    $login=@{Data=$local.Data;LoginTime=0;Others=@()}
+    Assert-True ((Read-SessionLimits (Get-Item $file) $live 0 $login).Data.primary.usedPercent -eq 31) 'resumed session with matching active reset'
+    $login.Others=@($local.Data)
+    Assert-True (!(Read-SessionLimits (Get-Item $file) $live 0 $login)) 'ambiguous reset'
+    $login.Others=@()
+    $login.LoginTime=$local.Time+1
+    Assert-True (!(Read-SessionLimits (Get-Item $file) $live 0 $login)) 'before login'
+    $login.LoginTime=0
+    $login.Data=@{primary=@{usedPercent=30;windowDurationMins=300;resetsAt=1767240001}}
+    Assert-True (!(Read-SessionLimits (Get-Item $file) $live 0 $login)) 'conflicting reset'
     $live.UserId='example-user'
     $live.Workspace='other'
     Assert-True (!(Read-SessionLimits (Get-Item $file) $live 0)) 'ignore another workspace'

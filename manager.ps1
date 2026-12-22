@@ -151,7 +151,6 @@ function Update-Meter($M,$Bucket,[long]$Now) {
             }
         }
     }
-    if (!$M.Compact -and $M.EndTime.Text -ne '--' -and $minutes -in 300,10080) { $M.EndTime.Text += ' 恢复' }
     $summary = "$($M.Period.Text) 剩余 $($M.Value.Text) $($M.Low.Text) $($M.Caption.Text) $($M.DayPart.Text) $($M.Countdown.Text) $($M.EndTime.Text)"
     if ($unused) { $summary += ' 未使用' }
     if ($M.Compact) {

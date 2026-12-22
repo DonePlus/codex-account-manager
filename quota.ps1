@@ -16,14 +16,15 @@ function Send-ExternalAccount {
 }
 $script:rpc = $null
 # Read only the metadata and a bounded tail. An active writer can leave a partial final line.
-function Read-SessionLimits($File,$Who,[long]$After) {
+function Read-SessionLimits($File,$Who,[long]$After,$Anchor=$null) {
     $stream = [IO.File]::Open($File.FullName,'Open','Read','ReadWrite,Delete')
     try {
         $head = [IO.StreamReader]::new($stream,[Text.Encoding]::UTF8,$true,4096,$true)
         try { $first = $head.ReadLine() } finally { $head.Dispose() }
         if (!$first -or $first -notmatch '"session_meta"') { return }
         $meta = ($first | ConvertFrom-Json).payload
-        if ($meta.creator_account_id -cne $Who.Workspace -or $meta.creator_user_id -cne $Who.UserId) { return }
+        $creator = $meta.creator_account_id -ceq $Who.Workspace -and $meta.creator_user_id -ceq $Who.UserId
+        if (!$creator -and !$Anchor) { return }
         $stream.Position = [Math]::Max(0L,$stream.Length-524288)
         $tail = [IO.StreamReader]::new($stream)
         try {
@@ -49,16 +50,43 @@ function Read-SessionLimits($File,$Who,[long]$After) {
                 if ($used -lt 0 -or $used -gt 100) { continue }
                 $data[$slot]=@{usedPercent=$used;windowDurationMins=[int]$b.window_minutes;resetsAt=[long]$b.resets_at}
             }
-            if ($data.Count) { return @{Time=$stamp;Data=$data} }
+            if (!$data.Count) { continue }
+            # A resumed thread keeps its original creator. Reject conflicting
+            # active windows even when the thread was created by this login.
+            $matched=@()
+            foreach ($slot in 'primary','secondary') {
+                $old=$Anchor.Data.$slot
+                if (!$old -or $old.resetsAt -le $stamp -or $old.usedPercent -eq 0) { continue }
+                if (!$data[$slot]) { return }
+                if ($old.resetsAt -ne $data[$slot].resetsAt -or $old.windowDurationMins -ne $data[$slot].windowDurationMins) { return }
+                $matched+=$slot
+            }
+            if (!$creator) {
+                if (!$matched.Count -or $stamp -lt $Anchor.LoginTime) { return }
+                foreach ($other in $Anchor.Others) {
+                    foreach ($slot in $matched) {
+                        if ($other.$slot.resetsAt -eq $data[$slot].resetsAt) { return }
+                    }
+                }
+            }
+            return @{Time=$stamp;Data=$data}
         } catch { continue }
     }
 }
 function Update-LocalLimits {
-    $script:nextLocalRead=[DateTime]::UtcNow.AddSeconds(10)
+    $script:nextLocalRead=[DateTime]::UtcNow.AddSeconds(3)
     if ($autoRefresh -or !$live.UserId -or !$live.Workspace -or $batch -or $rpc -or $pending -or $importJob) { return }
     try {
         if ((Get-LiveAccount).Key -ne $live.Key) { return }
-        $after=[long](Get-Limits $live.Key).Time
+        $cached=Get-Limits $live.Key
+        $after=[long]$cached.Time
+        $anchorInfo=@{
+            Data=$cached.Data
+            LoginTime=[DateTimeOffset]::new([IO.File]::GetLastWriteTimeUtc($authFile)).ToUnixTimeSeconds()
+            Others=@(foreach ($row in $displayRows) {
+                if ($row.Key -ne $live.Key) { (Get-Limits $row.Key).Data }
+            })
+        }
         $best=$null
         $files=Get-ChildItem -Path (Join-Path $rootDir 'sessions\*\*\*\*.jsonl') -File -ErrorAction SilentlyContinue |
             Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 20
@@ -67,10 +95,10 @@ function Update-LocalLimits {
         $retry=$false
         foreach ($file in $files) {
             if ([DateTimeOffset]::new($file.LastWriteTimeUtc).ToUnixTimeSeconds() -le $after) { break }
-            try { $candidate=Read-SessionLimits $file $live $after } catch { $retry=$true; continue }
+            try { $candidate=Read-SessionLimits $file $live $after $anchorInfo } catch { $retry=$true; continue }
             if ($candidate) { $best=$candidate; $after=$candidate.Time }
         }
-        if ($best) { Save-Limits $live.Key $best.Data $best.Time }
+        if ($best -and (Get-LiveAccount).Key -eq $live.Key) { Save-Limits $live.Key $best.Data $best.Time }
         if (!$retry) { $script:lastLocalScan=$signature }
     } catch { return }
 }
