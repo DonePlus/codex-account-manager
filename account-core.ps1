@@ -204,12 +204,19 @@ function Open-Desktop {
         Start-Process explorer.exe -ArgumentList "shell:AppsFolder\$appId"
     }
 }
-function Save-Limits($Key,$Limits,[long]$LocalTime=0,[switch]$KeepSource) {
+function Save-Limits($Key,$Limits,[long]$LocalTime=0,[switch]$KeepSource,[long]$TimeMs=0,[switch]$Realtime) {
     $time = if ($LocalTime) { $LocalTime } else { [DateTimeOffset]::Now.ToUnixTimeSeconds() }
-    $record = [pscustomobject]@{ Key=$Key; Time=$time; Data=$Limits; Local=[bool]$LocalTime }
-    if ($KeepSource) { $record.Local=[bool]$quota[$Key].Local }
-    $script:quota[$Key] = $record
+    $record = [pscustomobject]@{ Key=$Key; Time=$time; TimeMs=$TimeMs; Data=$Limits; Local=[bool]$LocalTime }
+    $source=if (!$LocalTime) { '联网查询' } elseif ($Realtime) { '本机实时' } else { '本机缓存' }
+    if ($KeepSource) {
+        $record.Local=[bool]$quota[$Key].Local
+        $record.TimeMs=$quota[$Key].TimeMs
+        $source=$quota[$Key].Source
+    }
     $json = ConvertTo-Json -InputObject $record -Depth 8 -Compress
+    # Live provenance belongs to this process only. Reloaded files are cache.
+    $record | Add-Member -NotePropertyName Source -NotePropertyValue $source
+    $script:quota[$Key] = $record
     Write-AtomicFile (Join-Path $cacheDir "$Key.json") ([Text.Encoding]::UTF8.GetBytes($json))
 }
 function Get-Limits($Key) {

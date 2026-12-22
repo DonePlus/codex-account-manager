@@ -3,9 +3,92 @@ using System.Drawing;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
+using System.IO;
+using System.Collections.Generic;
+using System.Text;
 using Wpf = System.Windows;
 using Controls = System.Windows.Controls;
 using Interop = System.Windows.Interop;
+
+// FileSystemWatcher callbacks run outside the PowerShell runspace. Coalesce
+// paths here and let the UI dispatcher consume them on its own thread.
+public sealed class SessionChanges : IDisposable
+{
+    readonly FileSystemWatcher watcher;
+    readonly HashSet<string> paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+    readonly HashSet<string> replacements = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+    public volatile bool Failed;
+
+    public SessionChanges(string directory)
+    {
+        watcher = new FileSystemWatcher(directory, "*.jsonl");
+        watcher.IncludeSubdirectories = true;
+        watcher.NotifyFilter = NotifyFilters.FileName | NotifyFilters.Size | NotifyFilters.LastWrite;
+        watcher.Changed += Changed;
+        watcher.Created += Changed;
+        watcher.Renamed += Changed;
+        watcher.Error += delegate { Failed = true; };
+        try { watcher.EnableRaisingEvents = true; }
+        catch { watcher.Dispose(); throw; }
+    }
+    void Changed(object sender, FileSystemEventArgs e)
+    {
+        lock (paths) {
+            if (paths.Count >= 256) Failed = true;
+            else {
+                paths.Add(e.FullPath);
+                if (e.ChangeType != WatcherChangeTypes.Changed) replacements.Add(e.FullPath);
+            }
+        }
+    }
+    public string[] Drain(System.Collections.IDictionary cursors)
+    {
+        lock (paths) {
+            // A replacement at the same path can inherit its creation time on NTFS.
+            foreach (string path in replacements) cursors.Remove(path);
+            replacements.Clear();
+            var result = new string[paths.Count];
+            paths.CopyTo(result);
+            paths.Clear();
+            return result;
+        }
+    }
+    public void Dispose() { watcher.Dispose(); }
+}
+
+// Keep byte offsets, never conversation text. Re-read an unterminated final
+// line on the next append, including when a UTF-8 character was split.
+public sealed class SessionTail
+{
+    public long Offset { get; private set; }
+    public bool Creator { get; set; }
+    public long Created { get; private set; }
+    public bool CanResume(FileStream stream, long created)
+    {
+        return Offset > 0 && Created == created && stream.Length > Offset;
+    }
+    public string[] Read(FileStream stream, long created, bool resume)
+    {
+        long end = stream.Length;
+        long start = resume ? Offset : Math.Max(0, end-524288);
+        start = Math.Max(start, end-4194304);
+        stream.Position = start;
+        bool skip = start > 0 && (!resume || start != Offset);
+        var bytes = new byte[(int)(end-start)];
+        int n = 0;
+        while (n < bytes.Length) {
+            int read = stream.Read(bytes,n,bytes.Length-n);
+            if (read == 0) throw new EndOfStreamException();
+            n += read;
+        }
+        int last = Array.LastIndexOf(bytes,(byte)10);
+        Offset = last < 0 && skip ? 0 : start + last + 1;
+        Created = created;
+        int begin = skip ? Array.IndexOf(bytes,(byte)10)+1 : 0;
+        if (skip && begin == 0) return new string[0];
+        return Encoding.UTF8.GetString(bytes,begin,n-begin).Split('\n');
+    }
+}
 
 // Both windows keep a whole number of rows. The viewport can also be sized
 // by Windows (maximize, snap, DPI changes), independently of WM_SIZING.

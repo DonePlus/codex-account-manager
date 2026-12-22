@@ -60,6 +60,15 @@
       <Button Name="More" DockPanel.Dock="Right" Content="{Binding More.Content}" Visibility="{Binding More.Visibility}" Background="#F5F6F2" BorderThickness="0" FontSize="11" Padding="4,0" Cursor="Hand"/>
       <TextBlock DockPanel.Dock="Right" Text="{Binding Note.Text}" MaxWidth="74" TextTrimming="CharacterEllipsis" Foreground="{Binding Note.Foreground}" Visibility="{Binding Note.Visibility}"
                  FontSize="11" VerticalAlignment="Center" ToolTip="{Binding Note.Text}"/>
+      <TextBlock DockPanel.Dock="Right" Text="{Binding Origin.Text}" Margin="4,0" ToolTip="{Binding Stamp.Text}" Foreground="#555F63" FontSize="10" VerticalAlignment="Center">
+       <TextBlock.Style>
+        <Style TargetType="TextBlock">
+         <Style.Triggers>
+          <DataTrigger Binding="{Binding Note.Visibility}" Value="Visible"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
+         </Style.Triggers>
+        </Style>
+       </TextBlock.Style>
+      </TextBlock>
       <TextBlock Text="{Binding Label}" ToolTip="{Binding Detail}" TextTrimming="CharacterEllipsis" FontWeight="Bold" FontSize="13" VerticalAlignment="Center"/>
      </DockPanel>
      <StackPanel Grid.Row="1" VerticalAlignment="Center" Visibility="{Binding Summary.Visibility}">

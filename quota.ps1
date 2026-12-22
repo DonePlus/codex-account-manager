@@ -63,21 +63,22 @@ function Convert-OnlineLimits($Result,$Plan) {
     return $data
 }
 # Read only the metadata and a bounded tail. An active writer can leave a partial final line.
-function Read-SessionLimits($File,$Who,[long]$After,$Anchor=$null) {
+function Read-SessionLimits($File,$Who,[long]$After,$Anchor=$null,$Tail=$null,[switch]$Incremental) {
+    if (!$Tail) { $Tail=[SessionTail]::new() }
     $stream = [IO.File]::Open($File.FullName,'Open','Read','ReadWrite,Delete')
     try {
-        $head = [IO.StreamReader]::new($stream,[Text.Encoding]::UTF8,$true,4096,$true)
-        try { $first = $head.ReadLine() } finally { $head.Dispose() }
-        if (!$first -or $first -notmatch '"session_meta"') { return }
-        $meta = ($first | ConvertFrom-Json).payload
-        $creator = $meta.creator_account_id -ceq $Who.Workspace -and $meta.creator_user_id -ceq $Who.UserId
+        $created=$File.CreationTimeUtc.Ticks
+        $resume=$Incremental -and $Tail.CanResume($stream,$created)
+        if (!$resume) {
+            $head = [IO.StreamReader]::new($stream,[Text.Encoding]::UTF8,$true,4096,$true)
+            try { $first = $head.ReadLine() } finally { $head.Dispose() }
+            if (!$first -or $first -notmatch '"session_meta"') { return }
+            $meta = ($first | ConvertFrom-Json).payload
+            $Tail.Creator = $meta.creator_account_id -ceq $Who.Workspace -and $meta.creator_user_id -ceq $Who.UserId
+        }
+        $creator=$Tail.Creator
         if (!$creator -and !$Anchor) { return }
-        $stream.Position = [Math]::Max(0L,$stream.Length-524288)
-        $tail = [IO.StreamReader]::new($stream)
-        try {
-            [void]$tail.ReadLine()
-            $lines = $tail.ReadToEnd().Split([char]10)
-        } finally { $tail.Dispose() }
+        $lines=$Tail.Read($stream,$created,$resume)
     } finally { $stream.Dispose() }
     $candidate=$null
     for ($i=$lines.Count-1;$i -ge 0;$i--) {
@@ -87,8 +88,10 @@ function Read-SessionLimits($File,$Who,[long]$After,$Anchor=$null) {
             $event = $line | ConvertFrom-Json
             $r = $event.payload.rate_limits
             if ($event.type -ne 'event_msg' -or $event.payload.type -ne 'token_count' -or !$r) { continue }
-            $stamp = [DateTimeOffset]::Parse($event.timestamp).ToUnixTimeSeconds()
-            if ($stamp -le $After) { break }
+            $instant = [DateTimeOffset]::Parse($event.timestamp)
+            $stamp = $instant.ToUnixTimeSeconds()
+            $ms = $instant.ToUnixTimeMilliseconds()
+            if ($stamp -lt $After -or ($stamp -eq $After -and (!$Anchor.AfterMs -or $ms -le $Anchor.AfterMs))) { break }
             if ($stamp -gt [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()) { continue }
             $id=if ($r.limit_id) { $r.limit_id } else { 'codex' }
             $data=Convert-QuotaGroup $r $id
@@ -110,36 +113,74 @@ function Read-SessionLimits($File,$Who,[long]$After,$Anchor=$null) {
             # A resumed thread keeps its original creator. Reject conflicting
             # active windows even when the thread was created by this login.
             $matched=@()
+            $exact=$false
             foreach ($slot in 'primary','secondary') {
                 $old=$Anchor.Data.$slot
                 if (!$old -or $old.resetsAt -le $stamp -or $old.usedPercent -eq 0) { continue }
                 if (!$data[$slot]) { return }
-                if ($old.resetsAt -ne $data[$slot].resetsAt -or $old.windowDurationMins -ne $data[$slot].windowDurationMins) { return }
+                # Successive snapshots of the same reset can round to adjacent seconds.
+                $delta=[Math]::Abs([long]$old.resetsAt-[long]$data[$slot].resetsAt)
+                if ($delta -gt 1 -or $old.windowDurationMins -ne $data[$slot].windowDurationMins) { return }
+                if ($delta -eq 0) { $exact=$true }
                 $matched+=$slot
             }
             if (!$creator) {
-                if (!$matched.Count -or $stamp -lt $Anchor.LoginTime) { return }
+                # A single approximate timestamp cannot identify a resumed login.
+                if ((!$exact -and $matched.Count -lt 2) -or $stamp -lt $Anchor.LoginTime) { return }
                 foreach ($other in $Anchor.Others) {
                     foreach ($slot in $matched) {
-                        if ($other.$slot.resetsAt -eq $data[$slot].resetsAt) { return }
+                        if ([Math]::Abs([long]$other.$slot.resetsAt-[long]$data[$slot].resetsAt) -le 1) { return }
                     }
                 }
             }
-            $candidate=@{Time=$stamp;Data=$data}
+            $candidate=@{Time=$stamp;TimeMs=$ms;Data=$data}
             if (!$creator -or $null -eq $Anchor.Extras) { break }
         } catch { continue }
     }
     return $candidate
 }
-function Update-LocalLimits {
-    $script:nextLocalRead=[DateTime]::UtcNow.AddSeconds(3)
-    if ($autoRefresh -or !$live.UserId -or !$live.Workspace -or $batch -or $rpc -or $pending -or $importJob) { return }
+function Stop-SessionWatch {
+    if ($sessionWatch) { $sessionWatch.Dispose(); $script:sessionWatch=$null }
+    $script:sessionTails=@{}
+    $script:watchKey=$null
+    $script:lastLocalScan=$null
+}
+function Start-SessionWatch {
+    Stop-SessionWatch
+    $script:nextLocalRead=[DateTime]::UtcNow
+    if (!$live.UserId -or !$live.Workspace) { return }
+    $dir=Join-Path $rootDir 'sessions'
+    if (![IO.Directory]::Exists($dir)) { return }
+    try {
+        $script:sessionWatch=[SessionChanges]::new($dir)
+        $script:watchKey=$live.Key
+    } catch { $script:sessionWatch=$null }
+}
+function Receive-SessionChanges {
+    if ($pending -or $importJob -or !$live.UserId -or !$live.Workspace) { return }
+    $due=[DateTime]::UtcNow -ge $nextLocalRead
+    if ($sessionWatch -and ($sessionWatch.Failed -or $watchKey -ne $live.Key)) {
+        Start-SessionWatch
+        $due=$true
+    }
+    if ($due -and !$sessionWatch) { Start-SessionWatch }
+    if ($sessionWatch) {
+        $paths=$sessionWatch.Drain($sessionTails)
+        if ($paths.Count) { Update-LocalLimits -Paths $paths }
+    }
+    if ($due) { Update-LocalLimits }
+}
+function Update-LocalLimits([string[]]$Paths) {
+    $incremental=$Paths.Count -gt 0
+    if (!$incremental) { $script:nextLocalRead=[DateTime]::UtcNow.AddSeconds(30) }
+    if (!$live.UserId -or !$live.Workspace -or $pending -or $importJob) { return }
     try {
         if ((Get-LiveAccount).Key -ne $live.Key) { return }
         $cached=Get-Limits $live.Key
         $after=[long]$cached.Time
         $anchorInfo=@{
             Data=$cached.Data
+            AfterMs=$cached.TimeMs
             Extras=@{}
             LoginTime=[DateTimeOffset]::new([IO.File]::GetLastWriteTimeUtc($authFile)).ToUnixTimeSeconds()
             Others=@(foreach ($row in $displayRows) {
@@ -147,15 +188,25 @@ function Update-LocalLimits {
             })
         }
         $best=$null
-        $files=Get-ChildItem -Path (Join-Path $rootDir 'sessions\*\*\*\*.jsonl') -File -ErrorAction SilentlyContinue |
-            Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 20
-        $signature = $live.Key + ':' + $after + ':' + (@($files | ForEach-Object { $_.FullName + $_.LastWriteTimeUtc.Ticks + ':' + $_.Length }) -join '|')
-        if ($signature -eq $script:lastLocalScan) { return }
+        if ($incremental) {
+            $files=Get-Item -LiteralPath $Paths -ErrorAction SilentlyContinue | Where-Object { !$_.PSIsContainer }
+        } else {
+            $files=Get-ChildItem -Path (Join-Path $rootDir 'sessions\*\*\*\*.jsonl') -File -ErrorAction SilentlyContinue |
+                Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 20
+            $signature = $live.Key + ':' + $after + ':' + (@($files | ForEach-Object { $_.FullName + $_.LastWriteTimeUtc.Ticks + ':' + $_.Length }) -join '|')
+            if ($signature -eq $script:lastLocalScan) { return }
+        }
         $retry=$false
         foreach ($file in $files) {
-            if ([DateTimeOffset]::new($file.LastWriteTimeUtc).ToUnixTimeSeconds() -le $cached.Time) { break }
-            try { $candidate=Read-SessionLimits $file $live ([long]$cached.Time) $anchorInfo } catch { $retry=$true; continue }
-            if ($candidate -and $candidate.Time -gt $after) { $best=$candidate; $after=$candidate.Time }
+            if (!$incremental -and [DateTimeOffset]::new($file.LastWriteTimeUtc).ToUnixTimeSeconds() -lt $cached.Time) { break }
+            $cursor=$null
+            if ($sessionWatch -and $watchKey -eq $live.Key) {
+                if ($sessionTails.Count -gt 128) { $sessionTails.Clear() }
+                if (!$sessionTails[$file.FullName]) { $sessionTails[$file.FullName]=[SessionTail]::new() }
+                $cursor=$sessionTails[$file.FullName]
+            }
+            try { $candidate=Read-SessionLimits $file $live ([long]$cached.Time) $anchorInfo $cursor -Incremental:$incremental } catch { $retry=$true; continue }
+            if ($candidate -and (!$best -or $candidate.TimeMs -gt $best.TimeMs)) { $best=$candidate; $after=$candidate.Time }
         }
         if (($best -or $anchorInfo.Extras.Count -or $anchorInfo.Plan) -and (Get-LiveAccount).Key -eq $live.Key) {
             $data=if ($best) { $best.Data } else {
@@ -171,10 +222,11 @@ function Update-LocalLimits {
             $data.extra=@($anchorInfo.Extras.Values | Sort-Object { $_.recordedAt } -Descending)
             if (!$data.planType -and $data.extra.Count) { $data.planType=$data.extra[0].planType }
             if (!$after) { $after=[Math]::Max([long]$anchorInfo.PlanTime,[long]$data.extra[0].recordedAt) }
-            Save-Limits $live.Key $data $after -KeepSource:(!$best -and $null -ne $cached)
+            Save-Limits $live.Key $data $after -KeepSource:(!$best -and $null -ne $cached) -TimeMs $best.TimeMs -Realtime:$incremental
         }
-        if (!$retry) { $script:lastLocalScan=$signature }
-    } catch { return }
+        if (!$incremental -and !$retry) { $script:lastLocalScan=$signature }
+        if ($retry) { $script:lastLocalScan=$null }
+    } catch { $script:lastLocalScan=$null }
 }
 function Stop-LimitRequest {
     if (!$rpc) { return }

@@ -328,8 +328,9 @@ try {
         $third = Read-Identity (New-Sample 'carol')
         Add-AccountRow $third $true ([datetime]::Now)
         $secondQuota=Get-Limits $second.Key
-        Save-Limits $first.Key @{planType='plus';primary=$limits.primary;secondary=$limits.secondary}
+        Save-Limits $first.Key @{planType='plus';primary=$limits.primary;secondary=$limits.secondary} $now -Realtime
         Save-Limits $second.Key @{planType='free';primary=@{usedPercent=40;windowDurationMins=10080;resetsAt=$now+265800}}
+        $script:quota.Remove($second.Key)
         Save-Limits $third.Key @{planType='business';credits=@{balance='320'};primary=@{usedPercent=0;windowDurationMins=300};secondary=@{usedPercent=42;windowDurationMins=10080;resetsAt=$now+491200}}
         Update-Countdown
         Set-Status '已保存 3 个账号'
@@ -575,8 +576,103 @@ public static class CardDrag {
     $script:quota.Remove($live.Key)
     $updated=Get-Limits $live.Key
     Assert-True ($updated.Time -eq $loaded.Time -and $updated.Data.extra[0].credits.balance -eq '15' -and $updated.Data.primary.usedPercent -eq 31) 'independent offline timestamps'
+    # A resumed session belongs to a different creator. Its two reset times
+    # can round up or down independently between consecutive snapshots.
+    $start=[DateTimeOffset]::UtcNow.AddMinutes(-2)
+    [IO.File]::SetLastWriteTimeUtc($authFile,$start.AddMinutes(-1).UtcDateTime)
+    $shortReset=$start.ToUnixTimeSeconds()+9000
+    $longReset=$start.ToUnixTimeSeconds()+300000
+    $saved=@{primary=@{usedPercent=90;windowDurationMins=300;resetsAt=$shortReset}
+             secondary=@{usedPercent=71;windowDurationMins=10080;resetsAt=$longReset}}
+    Save-Limits $live.Key $saved $start.ToUnixTimeSeconds()
+    $resumed=$meta.Replace('example-user','previous-user')
+    $eventData=$line | ConvertFrom-Json
+    $rates=$eventData.payload.rate_limits
+    $rates | Add-Member -NotePropertyName secondary -NotePropertyValue @{used_percent=71;window_minutes=10080;resets_at=$longReset}
+    $script:displayRows=@(@{Key=$live.Key},@{Key=$second.Key})
+    $script:quota.Remove($second.Key)
+    $deltaList=@(-1,0,1,0)
+    for($i=0;$i -lt $deltaList.Count;$i++){
+        $eventData.timestamp=$start.AddSeconds($i+1).ToString('o')
+        $rates.primary.resets_at=$shortReset+$deltaList[$i]
+        $rates.primary.used_percent=91+$i
+        $json=$eventData | ConvertTo-Json -Depth 6 -Compress
+        Write-AtomicFile $file ([Text.Encoding]::UTF8.GetBytes(($resumed,$json -join [char]10)))
+        Update-LocalLimits
+        $current=Get-Limits $live.Key
+        Assert-True ($current.Local -and $current.Data.primary.usedPercent -eq (91+$i) -and !$rpc) 'offline update across one-second reset rounding'
+    }
+    $check=@{LoginTime=0;Data=$saved;Others=@()}
+    $rates.primary.resets_at=$shortReset+2
+    Write-AtomicFile $file ([Text.Encoding]::UTF8.GetBytes(($resumed,($eventData|ConvertTo-Json -Depth 6 -Compress) -join [char]10)))
+    Assert-True (!(Read-SessionLimits (Get-Item $file) $live 0 $check)) 'reject larger reset mismatch'
+    $rates.primary.resets_at=$shortReset-1
+    $rates.secondary.resets_at=$longReset+1
+    Write-AtomicFile $file ([Text.Encoding]::UTF8.GetBytes(($resumed,($eventData|ConvertTo-Json -Depth 6 -Compress) -join [char]10)))
+    Assert-True (Read-SessionLimits (Get-Item $file) $live 0 $check) 'both windows rounded'
+    $check.Others=@(@{primary=@{resetsAt=($shortReset-2)}})
+    Assert-True (!(Read-SessionLimits (Get-Item $file) $live 0 $check)) 'reject adjacent reset belonging to another account'
+    # Test native notifications with a real writer in the synthetic sessions tree.
+    function Wait-QuotaEvent([int]$Expected) {
+        $deadline=[DateTime]::UtcNow.AddSeconds(3)
+        do {
+            Start-Sleep -Milliseconds 30
+            Receive-SessionChanges
+            $result=Get-Limits $live.Key
+            if ($result.Data.primary.usedPercent -eq $Expected) { break }
+        } while ([DateTime]::UtcNow -lt $deadline)
+        Assert-True ($result.Data.primary.usedPercent -eq $Expected -and $result.Source -eq '本机实时') "event expected $Expected, got $($result.Data.primary.usedPercent) $($result.Source)"
+    }
+    function New-TestEvent([int]$Percent,[int]$Millis) {
+        $eventData.timestamp=$eventBase.AddMilliseconds($Millis).ToString('o')
+        $rates.primary.used_percent=$Percent
+        return ($eventData | ConvertTo-Json -Depth 6 -Compress)
+    }
+    $eventBase=[DateTimeOffset]::FromUnixTimeSeconds([DateTimeOffset]::UtcNow.ToUnixTimeSeconds()-8)
+    $nl=[Environment]::NewLine
+    Write-AtomicFile $file ([Text.Encoding]::UTF8.GetBytes($meta+$nl+(New-TestEvent 95 0)+$nl))
+    Start-SessionWatch
+    Receive-SessionChanges
+    Assert-True ($sessionWatch -and $sessionTails[$file].Offset -gt 0 -and (Get-Limits $live.Key).Source -eq '本机缓存') 'startup local scan'
+    Assert-True (($nextLocalRead-[DateTime]::UtcNow).TotalSeconds -gt 25) 'fallback interval'
+    $offset=$sessionTails[$file].Offset
+    $split=New-TestEvent 96 200
+    [IO.File]::AppendAllText($file,$split.Substring(0,80))
+    Start-Sleep -Milliseconds 150
+    Receive-SessionChanges
+    Assert-True ($sessionTails[$file].Offset -eq $offset -and (Get-Limits $live.Key).Data.primary.usedPercent -eq 95) 'partial line retained'
+    [IO.File]::AppendAllText($file,$split.Substring(80)+$nl)
+    Wait-QuotaEvent 96
+    Assert-True ($sessionTails[$file].Offset -eq (Get-Item $file).Length -and !$rpc) 'incremental cursor without network'
+    $script:autoRefresh=$true
+    $script:batch=@{Manual=$false}
+    [IO.File]::AppendAllText($file,(New-TestEvent 97 600)+$nl)
+    Wait-QuotaEvent 97
+    $script:batch=$null
+    $newFile=Join-Path (Split-Path $file) 'new-session.jsonl'
+    [IO.File]::WriteAllText($newFile,$meta+$nl+(New-TestEvent 98 1200)+$nl)
+    Wait-QuotaEvent 98
+    $script:autoRefresh=$false
+    [IO.File]::AppendAllText($newFile,(New-TestEvent 99 1500)+$nl)
+    Start-Sleep -Milliseconds 150
+    [void]$sessionWatch.Drain($sessionTails)
+    $script:nextLocalRead=[DateTime]::MinValue
+    Receive-SessionChanges
+    Assert-True ((Get-Limits $live.Key).Data.primary.usedPercent -eq 99 -and !$rpc) 'fallback recovers dropped event'
+    $replacement=$newFile+'.tmp'
+    [IO.File]::WriteAllText($replacement,$meta+$nl+(New-TestEvent 100 2000)+$nl)
+    [IO.File]::Delete($newFile)
+    [IO.File]::Move($replacement,$newFile)
+    Wait-QuotaEvent 100
+    $script:live=$second
+    $script:live.UserId='test-second'
+    Receive-SessionChanges
+    Assert-True ($watchKey -eq $second.Key -and !$sessionTails.Count) 'account change resets watcher cursor'
+    Stop-SessionWatch
+    Assert-True (!$sessionWatch) 'watch disposed'
     'PASS: offline quota, native card snapping, paging, lock, opaque hover, board switch, stable order, refresh controls, persistence, manual refresh, paired meters, countdown states, transfer password, authenticated import, batch merge, proxy, icon alignment, hover, pin, resize, restored board geometry, WPF layout, portable JSON, legacy import, all account queries, independent failures and cache, switch, rotation, rollback, timeout and corrupt backup'
 } finally {
+    Stop-SessionWatch
     if ((Split-Path $testRoot -Leaf) -match '^codex-manager-test-[0-9a-f]{32}$' -and (Test-Path -LiteralPath $testRoot)) {
         Remove-Item -LiteralPath $testRoot -Force -Recurse
     }

@@ -230,10 +230,16 @@ function Update-Countdown {
         $item.MeterTime = $now
         Update-MeterPair $item.Primary $item.Secondary $item.Limits $now
         Update-PlanSummary $item $rec
+        $item.Source.Text=''
         if (!$rec) {
             $item.Stamp.Text = ''
         } else {
-            $prefix = if ($rec.Local) { '本机记录  ' } elseif ($item.Phase) { '上次查询  ' } else { '查询  ' }
+            $source=$rec.Source
+            if (!$source -or ($item.Failure -and !$rec.Local) -or ($source -eq '本机实时' -and ($item.Key -ne $live.Key -or $now-$rec.Time -gt 30))) {
+                $source='本机缓存'
+            }
+            $item.Source.Text=$source
+            $prefix = if ($item.Failure -and !$rec.Local) { '本机缓存 · 上次查询  ' } else { "$source  " }
             $item.Stamp.Text = $prefix + [DateTimeOffset]::FromUnixTimeSeconds($rec.Time).LocalDateTime.ToString('MM/dd HH:mm:ss')
         }
     }
@@ -266,6 +272,7 @@ function Add-AccountRow($Account,[bool]$Saved,$Date) {
     $script:displayRows += @{ Key=$Account.Key; Who=$Account; Phase=''; Failure=''; Note=$row.FindName('Note'); Primary=$primary; Secondary=$secondary; Empty=$row.FindName('Empty'); Stamp=$row.FindName('Stamp') }
     $displayRows[-1].Plan=$row.FindName('Plan')
     $displayRows[-1].More=$more
+    $displayRows[-1].Source=[Windows.Controls.TextBlock]::new()
     foreach ($part in 'Summary','SummaryTitle','Balance') { $displayRows[-1][$part]=$row.FindName($part) }
     [void]$ui.Rows.Children.Add($row)
 }
@@ -439,11 +446,14 @@ function Refresh-Accounts([switch]$Manual) {
         $script:batch = $null
         Stop-LimitRequest
         Show-Accounts
+        if ($watchKey -ne $live.Key -or !$sessionWatch) {
+            Start-SessionWatch
+            Update-LocalLimits
+            Update-Countdown
+        }
         if ($Manual -or $autoRefresh) { Request-Limits -Manual:$Manual }
         else {
             $script:nextCheck = [DateTime]::MaxValue
-            Update-LocalLimits
-            Update-Countdown
             $ui.Monitor.Text = '自动刷新已关闭，当前账号读取本机记录，其他账号显示缓存。'
         }
     } catch {
@@ -552,8 +562,8 @@ function Step-Switch {
 function Update-Manager {
     if ($importJob) { Complete-AccountMerge; return }
     if ($pending) { Step-Switch; return }
+    Receive-SessionChanges
     if ($batch) { Update-Batch }
-    elseif (!$autoRefresh -and [DateTime]::UtcNow -ge $nextLocalRead) { Update-LocalLimits }
     elseif ($autoRefresh -and [DateTime]::UtcNow -ge $nextCheck -and !$rpc) { Refresh-Accounts; return }
     Update-Countdown
 }
@@ -643,6 +653,7 @@ try {
     [Windows.Threading.Dispatcher]::PushFrame($frame)
 } finally {
     $timer.Stop()
+    Stop-SessionWatch
     Stop-ManagerTray
     $wake.Dispose()
     Stop-LimitRequest

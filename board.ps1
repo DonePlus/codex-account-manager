@@ -211,6 +211,7 @@ function Update-Board {
                 Label=$label; Detail=$r.Key.Substring(0,6)
                 Stripe=$(if ($current) { '#FFDF18' } else { '#818A88' })
                 Note=$r.Note; Plan=$r.Plan; More=$r.More
+                Origin=$r.Source; Stamp=$r.Stamp
                 Summary=$r.Summary; SummaryTitle=$r.SummaryTitle; Balance=$r.Balance
                 A=$a; B=$b; Graphs=$graphs; Empty=$r.Empty
             }
