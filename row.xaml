@@ -1,0 +1,25 @@
+﻿<Border xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" Background="White" BorderBrush="Transparent" BorderThickness="2" Margin="0,0,0,12" MinHeight="146">
+ <Grid>
+  <Border Name="Stripe" Background="#818A88" Width="10" HorizontalAlignment="Left"/>
+  <Path Name="Cut" Data="M0 0H22V22Z" HorizontalAlignment="Right" VerticalAlignment="Top" Visibility="Collapsed" Fill="#161A1C"/>
+  <Grid Margin="28,12,22,14">
+   <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="2.3*" MaxWidth="624"/><ColumnDefinition Width="132"/></Grid.ColumnDefinitions>
+   <StackPanel VerticalAlignment="Center" Margin="0,0,14,0">
+    <TextBlock Name="Label" TextWrapping="Wrap" MaxHeight="48" Margin="0,0,0,8" FontWeight="Bold" FontSize="16" TextTrimming="CharacterEllipsis"/>
+    <TextBlock Name="Detail" TextWrapping="Wrap" FontSize="12" Foreground="#555F63" TextTrimming="CharacterEllipsis"/>
+    <TextBlock Name="Stamp" TextWrapping="Wrap" FontSize="12" Margin="0,3,0,0" Foreground="#555F63" TextTrimming="CharacterEllipsis"/>
+    <TextBlock Name="Note" FontSize="12" Margin="0,3,0,0" TextWrapping="Wrap" Visibility="Collapsed"/>
+   </StackPanel>
+   <Viewbox Grid.Column="1" VerticalAlignment="Center" StretchDirection="DownOnly">
+   <StackPanel Width="624" Name="Graphs">
+    <TextBlock Name="Empty" Foreground="#555F63" Text="暂无额度记录"/>
+   </StackPanel>
+   </Viewbox>
+   <Button Name="Action" Grid.Column="2" VerticalAlignment="Center" Margin="6,0" Padding="8,6" FontSize="18"
+           Content="切换" ToolTip="切换账号并启动 Codex" Background="#161A1C" BorderBrush="#161A1C" Foreground="White"/>
+   <Border Name="Active" Grid.Column="2" VerticalAlignment="Center" Margin="6,0" Height="48" Background="#FFDF18" Visibility="Collapsed">
+    <TextBlock Text="使用中" FontSize="18" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+   </Border>
+  </Grid>
+ </Grid>
+</Border>

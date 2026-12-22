@@ -1,0 +1,90 @@
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ Title="Codex 额度看板" Width="360" SizeToContent="Height" WindowStyle="None" ResizeMode="NoResize"
+ ShowInTaskbar="False" ShowActivated="False" Cursor="Arrow" Topmost="True" WindowStartupLocation="Manual" UseLayoutRounding="True"
+ FontFamily="Microsoft YaHei" FontSize="12" AllowsTransparency="True" Background="Transparent" Foreground="#161A1C">
+ <Window.ContextMenu>
+  <ContextMenu>
+   <MenuItem Header="上一账号"/>
+   <MenuItem Header="下一账号"/>
+   <Separator/>
+   <MenuItem Header="锁定位置" IsCheckable="True"/>
+   <MenuItem Header="取消置顶"/>
+   <MenuItem Header="打开管理器"/>
+  </ContextMenu>
+ </Window.ContextMenu>
+ <Window.Resources>
+  <DataTemplate x:Key="CompactMeter">
+   <Grid Width="154" Height="72">
+    <Grid.RowDefinitions><RowDefinition Height="21"/><RowDefinition Height="14"/><RowDefinition Height="2"/><RowDefinition Height="21"/><RowDefinition Height="14"/></Grid.RowDefinitions>
+    <TextBlock Name="Period" FontWeight="Bold" VerticalAlignment="Center"/>
+    <TextBlock Name="Value" FontFamily="Consolas" HorizontalAlignment="Right" VerticalAlignment="Center" FontSize="17" FontWeight="Bold"/>
+    <UniformGrid Grid.Row="1" Name="Fill" Rows="1" Columns="10" Height="6" Margin="-1,0" FlowDirection="RightToLeft"/>
+    <DockPanel Grid.Row="3" VerticalAlignment="Center">
+     <TextBlock Name="Countdown" DockPanel.Dock="Right" FontFamily="Consolas" FontSize="16" FontWeight="Bold"/>
+     <TextBlock Name="DayPart" DockPanel.Dock="Right" VerticalAlignment="Center" FontWeight="Bold" Margin="0,0,4,1" Foreground="#555F63"/>
+     <TextBlock Name="Caption" FontSize="11" Foreground="#555F63" VerticalAlignment="Center"/>
+    </DockPanel>
+    <Canvas Grid.Row="4" Name="Track" Width="154" Height="14">
+     <Rectangle Canvas.Top="4" Width="154" Height="6" Fill="#E3E7E6"/>
+     <Rectangle Canvas.Top="4" Name="TimeLeft" Height="6" Fill="#FFDF18"/>
+     <Path Name="Ticks" Stroke="White" StrokeThickness="2"/>
+     <Path Name="CursorMark" Data="M3 7L8 2 13 7 8 12Z" Fill="White" Stroke="#161A1C" StrokeThickness="1.5"/>
+    </Canvas>
+    <TextBlock Name="Low" HorizontalAlignment="Center" Margin="16,0,0,0" FontSize="10" VerticalAlignment="Center"/>
+    <StackPanel Visibility="Collapsed"><TextBlock Name="StartTime"/><TextBlock Name="EndTime"/></StackPanel>
+   </Grid>
+  </DataTemplate>
+  <DataTemplate x:Key="Line">
+   <Border BorderThickness="0,0,0,1" BorderBrush="#40161A1C" Padding="0,0,0,2">
+   <Border BorderThickness="4,0,0,0" BorderBrush="{Binding Stripe}" Padding="10,5,10,4">
+    <Grid>
+     <Grid.RowDefinitions><RowDefinition Height="22"/><RowDefinition/></Grid.RowDefinitions>
+     <DockPanel>
+      <Border Name="Active" DockPanel.Dock="Right" Background="#FFDF18" Width="50" Margin="6,0,0,0" Visibility="Collapsed">
+       <TextBlock Text="使用中" FontWeight="Bold" FontSize="11" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+      </Border>
+      <Button Name="Action" DockPanel.Dock="Right" Background="#161A1C" Foreground="White" BorderThickness="0"
+              Content="切换" FontWeight="Bold" Width="50" Margin="6,0,0,0" Cursor="Hand" ToolTip="切换账号并启动 Codex，请先保存工作">
+       <Button.Template>
+        <ControlTemplate TargetType="Button">
+         <Border Name="Face" Background="{TemplateBinding Background}"><ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
+         <ControlTemplate.Triggers>
+          <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Face" Property="Background" Value="#384240"/></Trigger>
+          <Trigger Property="IsPressed" Value="True"><Setter TargetName="Face" Property="Background" Value="#555F63"/></Trigger>
+          <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Face" Property="Background" Value="#687371"/></Trigger>
+         </ControlTemplate.Triggers>
+        </ControlTemplate>
+       </Button.Template>
+      </Button>
+      <TextBlock DockPanel.Dock="Right" Text="{Binding Note.Text}" MaxWidth="108" TextTrimming="CharacterEllipsis" Foreground="{Binding Note.Foreground}" Visibility="{Binding Note.Visibility}"
+                 FontSize="11" VerticalAlignment="Center" ToolTip="{Binding Note.Text}"/>
+      <TextBlock Text="{Binding Label}" ToolTip="{Binding Detail}" TextTrimming="CharacterEllipsis" FontWeight="Bold" FontSize="13" VerticalAlignment="Center"/>
+     </DockPanel>
+     <TextBlock Grid.Row="1" VerticalAlignment="Center" Text="{Binding Empty.Text}" Visibility="{Binding Empty.Visibility}" Foreground="#555F63"/>
+     <Viewbox Grid.Row="1" Stretch="Uniform"><ContentPresenter Content="{Binding Graphs}"/></Viewbox>
+    </Grid>
+   </Border>
+   </Border>
+  </DataTemplate>
+ </Window.Resources>
+ <Border Name="Glass" Opacity="0.80" BorderBrush="#60161A1C" BorderThickness="1" Padding="1">
+  <Grid>
+   <Border Name="Tint" Background="#C8FFFFFF" Margin="-1"/>
+   <DockPanel>
+   <Border DockPanel.Dock="Top" Name="Toolbar" Background="#161A1C" Padding="7,0,6,1" Visibility="Collapsed">
+    <DockPanel Height="27">
+     <Button Name="Pin" DockPanel.Dock="Right" Content="置顶" BorderThickness="0" Foreground="#161A1C" Background="#FFDF18"
+             Cursor="Hand" Width="56" Height="20" FontSize="11" FontWeight="Bold" Margin="6,0,0,0"/>
+     <Button Name="Restore" DockPanel.Dock="Right" Content="打开管理器 ↗" Cursor="Hand" Height="20" Padding="6,0" FontSize="11"/>
+     <Image Name="Mark" Width="16" Height="16" RenderOptions.BitmapScalingMode="HighQuality"/>
+     <TextBlock Text="额度看板" Foreground="White" FontWeight="Bold" VerticalAlignment="Center" Margin="6,0,0,0"/>
+    </DockPanel>
+   </Border>
+   <Grid Name="Viewport" MaxHeight="540" Background="Transparent" ClipToBounds="True">
+    <TextBlock Name="Blank" Text="暂无账号，请先登录或导入备份" Margin="16,20" Visibility="Collapsed"/>
+    <StackPanel Name="Cards" VerticalAlignment="Top"/>
+   </Grid>
+  </DockPanel>
+  </Grid>
+ </Border>
+</Window>

@@ -1,0 +1,20 @@
+<Grid xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" Height="164" Width="264" TextBlock.Foreground="#161A1C">
+ <Grid.RowDefinitions><RowDefinition Height="32"/><RowDefinition Height="20"/><RowDefinition Height="19"/><RowDefinition Height="22"/><RowDefinition Height="32"/><RowDefinition Height="20"/><RowDefinition Height="19"/></Grid.RowDefinitions>
+ <TextBlock Grid.Row="0" Name="Period" FontSize="15" FontWeight="Bold" VerticalAlignment="Center"/>
+ <TextBlock Name="Value" FontFamily="Consolas" HorizontalAlignment="Right" VerticalAlignment="Center" FontSize="24" FontWeight="Bold"/>
+ <UniformGrid Grid.Row="1" Name="Fill" Rows="1" Columns="10" Height="10" Margin="-1,0" FlowDirection="RightToLeft"/>
+ <DockPanel Grid.Row="4" VerticalAlignment="Center">
+   <TextBlock Name="Countdown" DockPanel.Dock="Right" FontFamily="Consolas" FontSize="24" FontWeight="Bold"/>
+   <TextBlock Name="DayPart" DockPanel.Dock="Right" VerticalAlignment="Center" FontSize="17" FontWeight="Bold" Margin="0,0,8,1" Foreground="#555F63"/>
+   <TextBlock Name="Caption" FontSize="15" FontWeight="Bold" VerticalAlignment="Center"/>
+ </DockPanel>
+ <Canvas Grid.Row="5" Name="Track" Width="264" Height="20">
+   <Rectangle Canvas.Top="5" Width="264" Height="10" Fill="#E3E7E6"/>
+   <Rectangle Name="TimeLeft" Canvas.Top="5" Height="10" Fill="#FFDF18"/>
+   <Path Name="Ticks" Stroke="White" StrokeThickness="2"/>
+   <Path Name="CursorMark" Data="M0 10L8 2 16 10 8 18Z" Fill="White" Stroke="#161A1C" StrokeThickness="2"/>
+ </Canvas>
+ <Grid Grid.Row="2" TextBlock.FontSize="12" Margin="0,2,0,0"><TextBlock Text="周期开始"/><TextBlock Name="StartTime" FontFamily="Consolas" FontSize="13" HorizontalAlignment="Right"/></Grid>
+ <Grid Grid.Row="6" TextBlock.FontSize="12" Margin="0,2,0,0"><TextBlock Name="Unit"/><TextBlock Name="EndTime" FontFamily="Consolas" FontSize="13" HorizontalAlignment="Right"/></Grid>
+ <TextBlock Name="Low" FontSize="12" FontWeight="Bold" HorizontalAlignment="Center" Margin="20,0,0,0" VerticalAlignment="Center"/>
+</Grid>

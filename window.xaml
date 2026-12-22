@@ -1,0 +1,128 @@
+<Window xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ Title="Codex 多账号管理器" Width="1152" Height="918" MinWidth="960" MinHeight="400" WindowStartupLocation="CenterScreen"
+ FontFamily="Microsoft YaHei" FontSize="14" Background="#E3E7E6" Foreground="#161A1C" UseLayoutRounding="True">
+ <Window.Resources>
+  <ControlTemplate x:Key="SquareToggle" TargetType="ToggleButton">
+      <Border x:Name="Rail" Background="White" BorderBrush="#161A1C" BorderThickness="2" CornerRadius="0">
+       <Rectangle Name="Knob" Fill="#161A1C" Height="20" Width="20" HorizontalAlignment="Left" Margin="3"/>
+      </Border>
+      <ControlTemplate.Triggers><Trigger Property="IsChecked" Value="True"><Setter TargetName="Rail" Property="Background" Value="#FFDF18"/><Setter TargetName="Knob" Property="HorizontalAlignment" Value="Right"/></Trigger></ControlTemplate.Triggers>
+     </ControlTemplate>
+  <Style TargetType="Button">
+   <Setter Property="Padding" Value="20,6"/><Setter Property="MinHeight" Value="48"/>
+   <Setter Property="Margin" Value="12,0,0,0"/><Setter Property="FontWeight" Value="Bold"/>
+   <Setter Property="Cursor" Value="Hand"/><Setter Property="Background" Value="White"/>
+   <Setter Property="Foreground" Value="#161A1C"/><Setter Property="BorderBrush" Value="#767E7C"/>
+   <Setter Property="Template">
+    <Setter.Value>
+     <ControlTemplate TargetType="Button">
+      <Grid>
+       <Border Name="Ring" Margin="-4" CornerRadius="0" BorderThickness="2"/>
+       <Border Name="Face" CornerRadius="0" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}">
+        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+       </Border>
+      </Grid>
+      <ControlTemplate.Triggers>
+       <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Ring" Property="BorderBrush" Value="#767E7C"/></Trigger>
+       <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Ring" Property="BorderBrush" Value="#1465CC"/></Trigger>
+       <Trigger Property="IsPressed" Value="True"><Setter TargetName="Face" Property="Opacity" Value=".72"/></Trigger>
+       <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Face" Property="Opacity" Value=".55"/></Trigger>
+      </ControlTemplate.Triggers>
+     </ControlTemplate>
+    </Setter.Value>
+   </Setter>
+  </Style>
+ </Window.Resources>
+ <Grid Background="#E3E7E6">
+  <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+  <DockPanel Background="#161A1C" LastChildFill="True">
+   <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="12,0,24,0" VerticalAlignment="Center">
+    <Button Name="Import" Content="解密导入"/><Button Name="Transfer" Content="打开加密包" ToolTip="更新全部已保存账号的传输包，并在文件夹中选中"/>
+    <Button Name="Refresh" Content="刷新全部"/>
+    <Button Name="Backup" Padding="20,6,8,6" Background="#FFDF18" BorderBrush="#FFDF18" AutomationProperties.Name="备份当前账号">
+     <StackPanel Orientation="Horizontal"><TextBlock Text="备份当前账号" VerticalAlignment="Center"/>
+      <Border Width="30" Height="30" CornerRadius="0" Background="#161A1C" Margin="16,0,0,0">
+       <Viewbox Margin="5"><Canvas Width="24" Height="24"><Path Data="M12 2V8M12 16V22M2 12H8M16 12H22" Stroke="White" StrokeThickness="2"/><Path Data="M12 7L17 12L12 17L7 12Z" Fill="White"/></Canvas></Viewbox>
+      </Border>
+     </StackPanel>
+    </Button>
+   </StackPanel>
+   <StackPanel Margin="26,20,0,20">
+    <StackPanel Orientation="Horizontal">
+     <Image Name="AppMark" Width="34" Height="34" RenderOptions.BitmapScalingMode="HighQuality" VerticalAlignment="Center"/>
+     <TextBlock Name="Brand" Text="CODEX" Foreground="#FFDF18" FontStyle="Italic" FontWeight="Black" FontSize="32" Margin="12,0,12,0"/>
+     <TextBlock Text="账号管理" FontWeight="Bold" Foreground="White" FontSize="24" VerticalAlignment="Center"/>
+    </StackPanel>
+    <TextBlock Name="Current" Margin="0,6,0,0" Foreground="#E3E7E6" TextTrimming="CharacterEllipsis"/>
+   </StackPanel>
+  </DockPanel>
+  <DockPanel Grid.Row="1" Background="#F5F6F2" TextBlock.FontSize="13">
+   <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" Margin="16,0,26,0" VerticalAlignment="Center">
+    <StackPanel Name="Pager" Orientation="Horizontal" Visibility="Collapsed" VerticalAlignment="Center" Margin="0,0,18,0">
+     <Button Name="Prev" Content="‹  上一页" FontSize="12" Margin="0" MinHeight="30" Padding="10,2"/>
+     <TextBlock Name="Range" FontWeight="Bold" VerticalAlignment="Center" Margin="14,0" ToolTip="滚轮逐个查看，点击按钮整页翻看"/>
+     <Button Name="Next" Content="下一页  ›" Background="#FFDF18" BorderBrush="#161A1C" FontSize="12" Margin="0" MinHeight="30" Padding="10,2"/>
+    </StackPanel>
+    <Button Name="Settings" Content="设置  ▾" Margin="0" MinHeight="30" Padding="16,2" FontSize="13"/>
+    <Popup Name="SettingsPopup" PlacementTarget="{Binding ElementName=Settings}" Placement="Bottom" HorizontalOffset="-242" VerticalOffset="4" StaysOpen="False" AllowsTransparency="True">
+     <Border Width="318" Background="White" BorderBrush="#161A1C" BorderThickness="2" Padding="18,14" TextBlock.FontSize="13">
+      <StackPanel>
+       <DockPanel>
+        <ToggleButton DockPanel.Dock="Right" Name="AutoRefresh" Template="{StaticResource SquareToggle}" AutomationProperties.Name="自动刷新额度" Width="52" Height="30" IsChecked="True"/>
+        <TextBlock Text="自动刷新额度" FontWeight="Bold" VerticalAlignment="Center"/>
+       </DockPanel>
+       <DockPanel Margin="0,10,0,0">
+        <ComboBox DockPanel.Dock="Right" Name="Interval" AutomationProperties.Name="刷新间隔（分钟）" ToolTip="选择间隔或输入正整数分钟，按回车确认" IsTextSearchEnabled="False" Width="128" Height="30" Padding="10,0,0,0" VerticalContentAlignment="Center" IsEnabled="{Binding IsChecked, ElementName=AutoRefresh}" IsEditable="True">
+         <ComboBoxItem>每 1 分钟</ComboBoxItem><ComboBoxItem>每 5 分钟</ComboBoxItem><ComboBoxItem>每 10 分钟</ComboBoxItem><ComboBoxItem>每 15 分钟</ComboBoxItem><ComboBoxItem>每 30 分钟</ComboBoxItem><ComboBoxItem>每 60 分钟</ComboBoxItem>
+        </ComboBox>
+        <TextBlock Text="刷新间隔" VerticalAlignment="Center"/>
+       </DockPanel>
+       <Border Background="#D5DBDA" Height="1" Margin="0,14"/>
+       <DockPanel>
+        <ToggleButton DockPanel.Dock="Right" Name="PinBoard" Template="{StaticResource SquareToggle}" AutomationProperties.Name="悬浮置顶看板" Width="52" Height="30" IsEnabled="False"/>
+        <TextBlock Text="悬浮置顶看板" FontWeight="Bold" VerticalAlignment="Center"/>
+       </DockPanel>
+       <DockPanel Margin="0,10">
+        <ToggleButton DockPanel.Dock="Right" Name="LockBoard" Template="{StaticResource SquareToggle}" AutomationProperties.Name="锁定位置" Width="52" Height="30" IsEnabled="{Binding IsChecked, ElementName=PinBoard}"/>
+        <TextBlock Text="锁定位置" VerticalAlignment="Center"/>
+       </DockPanel>
+       <DockPanel>
+        <TextBlock Name="Level" Text="80%" DockPanel.Dock="Right" FontWeight="Bold" TextAlignment="Right" Width="44" VerticalAlignment="Center"/>
+        <TextBlock Text="看板不透明度" Margin="0,0,12,0" VerticalAlignment="Center"/>
+        <Slider Name="OpacitySlider" Minimum="30" Maximum="100" TickFrequency="5" IsSnapToTickEnabled="True" SmallChange="5" LargeChange="10" Value="80" IsMoveToPointEnabled="True" AutomationProperties.Name="看板不透明度"/>
+       </DockPanel>
+       <TextBlock Text="鼠标移入看板时完全不透明" Margin="0,6,0,0" Foreground="#555F63" FontSize="12"/>
+       <Border Background="#D5DBDA" Height="1" Margin="0,14"/>
+       <Button Name="SecretSettings" Margin="0" MinHeight="34" Padding="10,2" Content="设置传输密码"/>
+      </StackPanel>
+     </Border>
+    </Popup>
+    <Button Name="LocalMenu" Margin="10,0,0,0" MinHeight="30" Padding="10,2" FontSize="12" Content="本机明文  ▾">
+     <Button.ContextMenu><ContextMenu>
+       <MenuItem Header="打开本机明文目录"/>
+       <Separator/>
+       <MenuItem Header="旧版单个导入  ·  JSON"/>
+       <MenuItem Header="旧版批量导入  ·  accounts 文件夹"/>
+     </ContextMenu></Button.ContextMenu>
+    </Button>
+   </StackPanel>
+   <TextBlock Name="Monitor" Margin="26,12" TextTrimming="CharacterEllipsis"/>
+  </DockPanel>
+  <Grid Grid.Row="3" Margin="24,18,24,0" Background="Transparent" ClipToBounds="True">
+   <StackPanel Name="Rows" VerticalAlignment="Top"/>
+  </Grid>
+  <DockPanel Grid.Row="4" Margin="24,16,24,22">
+   <Button Name="Open" DockPanel.Dock="Right" Background="#161A1C" BorderBrush="#161A1C" Foreground="White" Padding="20,6,8,6" VerticalAlignment="Center" AutomationProperties.Name="打开 Codex">
+    <StackPanel Orientation="Horizontal"><TextBlock Text="打开 Codex" VerticalAlignment="Center"/>
+     <Border Width="30" Height="30" CornerRadius="0" Background="#FFDF18" Margin="16,0,0,0">
+      <Viewbox Margin="5"><Canvas Width="24" Height="24"><Path Data="M3 12H18M13 5L20 12L13 19" Stroke="#161A1C" StrokeThickness="2"/><Path Data="M2 8H5V16H2Z" Fill="#161A1C"/></Canvas></Viewbox>
+     </Border>
+    </StackPanel>
+   </Button>
+   <StackPanel VerticalAlignment="Center">
+    <TextBlock Name="Status" FontWeight="Bold" TextWrapping="Wrap"/>
+    <TextBlock Margin="0,5,0,0" FontSize="12" Foreground="#555F63" TextWrapping="Wrap" Name="RefreshHint"/>
+   </StackPanel>
+  </DockPanel>
+ </Grid>
+</Window>

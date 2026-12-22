@@ -1,0 +1,7 @@
+*.cxpack
+auth.json*
+.codex/
+.codex-switch/
+
+/Codex 账号管理器.lnk
+/data/
