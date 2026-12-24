@@ -203,6 +203,7 @@ function Update-Board {
             $label = $r.Who.Email
             if ($label -match '^(.{1,3})[^@]*@(.{1,3})') { $label = $Matches[1] + '***@' + $Matches[2] + '…' }
             else { $label = '账号' }
+            if ($r.Who.External) { $label = $r.Who.Label }
             $graphs = [Windows.Controls.StackPanel]::new()
             $a = New-Meter -Compact
             $b = New-Meter -Compact

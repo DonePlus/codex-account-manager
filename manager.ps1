@@ -10,6 +10,8 @@ if ($PortableRoot) {
 . "$PSScriptRoot\tray.ps1"
 . "$PSScriptRoot\bulk.ps1"
 . "$PSScriptRoot\board.ps1"
+. "$PSScriptRoot\local-model.ps1"
+. "$PSScriptRoot\deployment.ps1"
 . "$PSScriptRoot\transfer.ps1"
 . "$PSScriptRoot\transfer-ui.ps1"
 
@@ -228,6 +230,10 @@ function Update-Countdown {
         $item.MeterTime = $now
         Update-MeterPair $item.Primary $item.Secondary $item.Limits $now
         Update-PlanSummary $item $rec
+        if ($item.Who.External) {
+            $item.SummaryTitle.Text = '自定义部署'
+            $item.Empty.Text = '不使用 ChatGPT 额度'
+        }
         $item.Source.Text=''
         if (!$rec) {
             $item.Stamp.Text = ''
@@ -249,6 +255,12 @@ function Add-AccountRow($Account,[bool]$Saved,$Date) {
     $row.FindName('Label').ToolTip = $Account.Label
     $detail = if ($Saved) { '备份于 ' + $Date.ToString('MM/dd HH:mm') } else { '尚未备份' }
     $row.FindName('Detail').Text = $detail + '   ·   ' + $Account.Key.Substring(0,6)
+    if ($Account.Deployment) {
+        $description = $Account.Deployment
+        if ($Account.External) { $description = $description.Substring($Account.Label.Length) -replace '^ · ','' }
+        if ($description) { $row.FindName('Detail').Text += "`n" + $description }
+        $row.FindName('Detail').ToolTip = $Account.Deployment
+    }
     $button = $row.FindName('Action')
     if ($active) {
         $row.BorderBrush = '#161A1C'
@@ -277,9 +289,10 @@ function Add-AccountRow($Account,[bool]$Saved,$Date) {
 function Show-Accounts {
     $ui.Rows.Children.Clear()
     $script:displayRows = @()
-    $script:live = Get-LiveAccount
+    $script:live = Get-CurrentDeployment
     $ui.Backup.IsEnabled = [bool]$live
-    $ui.Current.Text = if ($live) { '当前账号   ' + $live.Label } else { '没有检测到当前登录账号' }
+    $ui.Current.Text = if ($live.External) { '当前服务   ' + $live.Label }
+        elseif ($live) { '当前账号   ' + $live.Label } else { '没有检测到当前登录账号' }
     $files = @(Get-ChildItem -LiteralPath $vault -Filter '*.json' -File -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending)
     $bad = 0
     # Migrate the current visual order once. Subsequent writes to backups and
@@ -299,13 +312,30 @@ function Show-Accounts {
     $byKey = [ordered]@{}
     if ($live) { $byKey[$live.Key] = $null }
     foreach ($f in $files) { $byKey[$f.BaseName] = $f }
+    $profiles = @(Get-ChildItem -LiteralPath (Join-Path $vault 'deployments') -Filter '*.dpapi' -File -ErrorAction SilentlyContinue)
+    $covered = @{}
+    $legacy = @{}
+    foreach ($f in $profiles) {
+        try {
+            $record = Read-Deployment $f.BaseName
+            $info = $record.Info
+            if ($info.AccountKey) {
+                if ($record.Data.Legacy) { $legacy[$info.AccountKey] = $true }
+                if (!$info.External -or !$covered.ContainsKey($info.AccountKey)) { $covered[$info.AccountKey] = !$info.External }
+            }
+            $byKey[$f.BaseName] = $f
+        } catch { $bad++ }
+    }
+    foreach ($id in $covered.Keys) {
+        if ($id -ne $live.Key -and $byKey[$id].Extension -eq '.json' -and ($covered[$id] -or !$legacy[$id])) { $byKey.Remove($id) }
+    }
     $keys = @($accountOrder + @($byKey.Keys) | Select-Object -Unique)
     foreach ($key in $keys) {
         if (!$byKey.Contains($key)) { continue }
         $f = $byKey[$key]
         if ($key -eq $live.Key) { $a = $live }
         else {
-            try { $a = Read-Identity (Read-SavedAccount $key) }
+            try { $a = Get-SavedDeployment $key }
             catch { $bad++; continue }
         }
         Add-AccountRow $a ([bool]$f) $f.LastWriteTime
@@ -328,15 +358,17 @@ function Show-Accounts {
     }
     $mainPager.Refresh()
     Update-Countdown
-    Set-Status "已保存 $($files.Count-$bad) 个账号"
+    Set-Status "已保存 $(@($byKey.Values | Where-Object { $_ }).Count) 条配置"
     if ($orderError) { Set-Status '无法保存账号排序，请检查目录写入权限。' $true }
     if ($bad) { Set-Status "有 $bad 个备份无法读取，请检查备份文件。" $true }
 }
 function Invoke-Backup {
     try {
-        [void](Save-LiveAccount $live)
+        $added = Save-Deployment
         Refresh-Accounts
-        Sync-AfterChange '当前账号已备份。'
+        $verb = if ($added) { '新增' } else { '更新' }
+        if ($live.AccountKey) { Sync-AfterChange "已${verb}账号和部署。完整部署仅保存在本机。" }
+        else { Set-Status "已${verb}本机部署配置，不含登录凭据。" }
     } catch { Set-Status (Get-Message $_) $true }
 }
 function Set-NextRefresh {
@@ -387,11 +419,17 @@ function Submit-RefreshInterval {
     $ui.Interval.Text = "每 $refreshMinutes 分钟"
 }
 function Start-NextQuery {
+    while ($batch.Next -lt $displayRows.Count -and $displayRows[$batch.Next].Who.External) {
+        $displayRows[$batch.Next].Phase = ''
+        $batch.Next++
+    }
     if ($batch.Next -ge $displayRows.Count) {
         Set-NextRefresh
         $ui.Monitor.Text = if (!$displayRows.Count) { '等待登录或导入备份' }
             elseif ($batch.Failed) { "已更新 $($batch.OK) 个账号，$($batch.Failed) 个失败。可在对应行查看原因。" }
-            else { "已更新全部 $($batch.OK) 个账号" }
+            elseif (!$batch.OK) { '当前部署不使用 ChatGPT 额度' }
+            elseif ($batch.OK -eq $displayRows.Count) { "已更新全部 $($batch.OK) 个账号" }
+            else { "已更新 $($batch.OK) 个 ChatGPT 账号" }
         $script:batch = $null
         return
     }
@@ -399,7 +437,8 @@ function Start-NextQuery {
     $batch.Next++
     $ui.Monitor.Text = "正在刷新额度   $($batch.Next) / $($displayRows.Count)"
     $item.Phase = '正在查询'
-    Start-LimitRequest $item.Who ($item.Key -ne $live.Key)
+    $who = if ($item.Who.Account) { $item.Who.Account } else { $item.Who }
+    Start-LimitRequest $who ($item.Key -ne $live.Key)
 }
 function Request-Limits([switch]$Manual) {
     if ($rpc) { Stop-LimitRequest }
@@ -415,7 +454,7 @@ function Update-Batch {
         try {
             $limits = Receive-LimitResult
             if (!$limits) { return }
-            if ($item.Key -ne $rpc.Who.Key) { throw '账号已变化，请刷新。' }
+            if ($rpc.Who.Key -notin @($item.Key,$item.Who.AccountKey)) { throw '账号已变化，请刷新。' }
             Save-Limits $item.Key $limits
             $batch.OK++
             $item.Phase = ''
@@ -474,12 +513,12 @@ function Confirm-DesktopExit {
         '切换账号','YesNo','Warning','No')
     return $answer -eq 'Yes'
 }
-function Start-Switch($Key,[switch]$FromBoard) {
-    if ($pending -or $importJob -or !$window.Content.IsEnabled -or !$window.IsEnabled -or $Key -eq $live.Key) { return }
+function Start-Switch($Key,[switch]$FromBoard,[switch]$Restore) {
+    if ($pending -or $importJob -or !$window.Content.IsEnabled -or !$window.IsEnabled -or (!$Restore -and $Key -eq $live.Key)) { return }
     $script:pending = @{ Key=$Key; FromBoard=[bool]$FromBoard; Stage='prepare' }
     try {
-        [void](Read-SavedAccount $Key)
-        if ((Get-LiveAccount).Key -ne $live.Key) { throw '当前账号已变化，请刷新。' }
+        [void](Get-SavedDeployment $Key)
+        if ((Get-CurrentDeployment).Key -ne $live.Key) { throw '当前账号或部署已变化，请刷新。' }
         if (!$desktopPath) { throw '无法定位桌面客户端。' }
         $window.Content.IsEnabled = $false
         $script:batch = $null
@@ -531,7 +570,7 @@ function Step-Switch {
                 if ([DateTime]::UtcNow -gt $pending.Until) { throw 'Codex 仍在运行，未更改账号。请检查托盘和命令行进程。' }
                 return
             }
-            $pending.Txn = Install-Account $live $pending.Key
+            $pending.Txn = Install-Deployment $live $pending.Key
             $pending.Stage = 'open'
             $pending.Until = [DateTime]::UtcNow.AddSeconds(35)
             Set-Status '正在启动 Codex 并检查账号…'
@@ -540,7 +579,7 @@ function Step-Switch {
         }
         $visible = $running | Where-Object { $_.Path -eq $desktopPath -and $_.MainWindowHandle -ne 0 }
         if ($visible) {
-            if ((Get-LiveAccount).Key -ne $pending.Key) { throw '客户端已打开，账号与预期不符，请检查登录状态。' }
+            if ((Get-CurrentDeployment).Key -ne $pending.Txn.ExpectedKey) { throw '客户端已打开，账号或部署与预期不符，请检查登录状态。' }
             Complete-Switch '已切换本地账号并打开客户端。' $false
         } elseif ([DateTime]::UtcNow -gt $pending.Until) { throw '没有检测到客户端窗口，请检查客户端。' }
     } catch {
@@ -549,8 +588,8 @@ function Step-Switch {
             try {
                 if (@(Get-DesktopProcesses).Count) { $reason += ' 客户端仍在运行，未回写旧账号。' }
                 else {
-                    Undo-Account $pending.Txn
-                    $reason += ' 已还原切换前的登录文件。'
+                    Undo-Deployment $pending.Txn
+                    $reason += ' 已还原切换前的账号和部署。'
                 }
             } catch { $reason += ' 未能回滚，请检查当前账号。' }
         }
@@ -589,6 +628,28 @@ $menu = $ui.LocalMenu.ContextMenu
 $ui.Folder = $menu.Items[0]
 $ui.PlainImport = $menu.Items[2]
 $ui.Bulk = $menu.Items[3]
+$menu.Items[7].Add_Click({
+    if (!$live -or ![IO.File]::Exists((Get-DeploymentPath $live.Key))) { Set-Status '当前部署还没有完整备份。' $true; return }
+    if ([Windows.MessageBox]::Show($window,'将用当前部署的备份替换配置和模型目录，并重启 Codex。是否继续？','恢复当前部署','YesNo','Warning','No') -eq 'Yes') {
+        Start-Switch $live.Key -Restore
+    }
+})
+$menu.Items[5].Add_Click({
+    try {
+        Save-LocalModel
+        Sync-AfterChange '已备份 OllaLink 配置和模型目录。'
+    } catch { Set-Status (Get-Message $_) $true }
+})
+$menu.Items[6].Add_Click({
+    try {
+        $model = Read-ModelSnapshot (Read-ModelBackup)
+        $message = "将启用 OllaLink，替换当前模型设置和本地模型目录。仅恢复可信来源的配置。是否继续？`n模型：$($model.Values.model)"
+        if ([Windows.MessageBox]::Show($window,$message,'恢复本地模型','YesNo','Warning','No') -eq 'Yes') {
+            Restore-LocalModel
+            Set-Status '已恢复 OllaLink 配置和模型目录，请重启 Codex。'
+        }
+    } catch { Set-Status (Get-Message $_) $true }
+})
 $ui.LocalMenu.Add_Click({
     $ui.LocalMenu.ContextMenu.PlacementTarget = $ui.LocalMenu
     $ui.LocalMenu.ContextMenu.Placement = 'Bottom'

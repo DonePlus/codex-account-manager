@@ -41,12 +41,20 @@ function Read-Identity([byte[]]$Bytes) {
     if (!$plan) { $plan=$claims.'https://api.openai.com/auth'.chatgpt_plan_type }
     [pscustomobject]@{ Key=$key; Email=$email; Label=$label; Digest=(Get-Sha256Hex $Bytes); UserId=$userId; Workspace=$t.account_id; PlanType=$plan }
 }
-function Get-LiveAccount {
+function Get-LiveAccount([switch]$AllowConfigOnly) {
     $config = Join-Path $rootDir 'config.toml'
     if ([IO.File]::Exists($config) -and [IO.File]::ReadAllText($config) -match '(?m)^\s*cli_auth_credentials_store\s*=\s*["''](keyring|auto|ephemeral)["'']') {
+        if ($AllowConfigOnly) { return }
         throw '当前凭据存储不是明确的文件模式，无法安全切换。'
     }
-    if ([IO.File]::Exists($authFile)) { Read-Identity ([IO.File]::ReadAllBytes($authFile)) }
+    if ([IO.File]::Exists($authFile)) {
+        $bytes = [IO.File]::ReadAllBytes($authFile)
+        if ($AllowConfigOnly) {
+            $auth = [Text.Encoding]::UTF8.GetString($bytes).TrimStart([char]0xfeff) | ConvertFrom-Json
+            if ($auth.auth_mode -eq 'apikey' -or (!$auth.tokens -and $auth.OPENAI_API_KEY)) { return }
+        }
+        Read-Identity $bytes
+    }
 }
 function Save-LiveAccount($Expected) {
     $live = Get-LiveAccount

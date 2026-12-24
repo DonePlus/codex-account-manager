@@ -98,6 +98,117 @@ try {
     Assert-True ((Get-LiveAccount).Key -eq $first.Key) 'encrypted import leaves active login unchanged'
     $script:vault=$original
     $script:secretRoot=Join-Path $testRoot 'unconfigured'
+    # Local model backup does not require a login and import is never activation.
+    $script:rootDir = Join-Path $testRoot 'model-source\home'
+    $script:vault = Join-Path $testRoot 'model-source\accounts'
+    $configPath = Join-Path $rootDir 'config.toml'
+    $catalogPath = Join-Path $rootDir 'model-catalog-local.json'
+    $sample = @"
+model = "test/local"
+model_provider = "ollalink"
+model_catalog_json = "model-catalog-local.json"
+model_reasoning_effort = "high"
+[projects.test]
+trust_level = "trusted"
+[model_providers.ollalink]
+name = "OllaLink"
+base_url = "http://127.0.0.1:11436/v1"
+wire_api = "responses"
+experimental_bearer_token = "synthetic"
+"@
+    Write-AtomicFile $configPath ([Text.Encoding]::UTF8.GetBytes($sample))
+    $catalogBytes = [Text.Encoding]::UTF8.GetBytes('{"models":[{"slug":"test/local"}]}')
+    Write-AtomicFile $catalogPath $catalogBytes
+    Save-LocalModel
+    $before = Get-Sha256Hex (Read-ModelBackup)
+    Write-AtomicFile $catalogPath ([Text.Encoding]::UTF8.GetBytes('{}'))
+    $rejected = $false
+    try { Save-LocalModel } catch { $rejected = $true }
+    Assert-True ($rejected -and (Get-Sha256Hex (Read-ModelBackup)) -eq $before) 'bad catalog preserves backup'
+    $modelPack = Join-Path $testRoot 'model.cxpack'
+    Write-AtomicFile $modelPack (New-TransferBytes $pw)
+    $script:vault = Join-Path $testRoot 'model-target\accounts'
+    $script:rootDir = Join-Path $testRoot 'model-target\home'
+    $configPath = Join-Path $rootDir 'config.toml'
+    $currentConfig = "model = 'old'`n[desktop]`nkeep = true"
+    Write-AtomicFile $configPath ([Text.Encoding]::UTF8.GetBytes($currentConfig))
+    $r = Import-TransferPack $modelPack $pw
+    Assert-True ($r.Model -and [IO.File]::ReadAllText($configPath) -eq $currentConfig) 'model import stays inactive'
+    Restore-LocalModel
+    $restored = [IO.File]::ReadAllText($configPath)
+    Assert-True ($restored.Contains('keep = true') -and !$restored.Contains('projects.test') -and $restored.Contains('synthetic') -and $restored.Contains($rootDir.Replace('\','/'))) 'restore only model settings'
+    Assert-True ((Get-Sha256Hex ([IO.File]::ReadAllBytes((Join-Path $rootDir 'model-catalog-local.json')))) -eq (Get-Sha256Hex $catalogBytes)) 'model catalog restored'
+    Save-LocalModel
+    # Simulate deployment and account changes while a stale row is selected.
+    $oldAuthPath = $authFile
+    $script:authFile = Join-Path $rootDir 'auth.json'
+    $script:cacheDir = Join-Path $testRoot 'model-target\limits'
+    Show-Accounts
+    Assert-True ($live.External -and !$live.AccountKey -and $ui.Backup.IsEnabled) "model-only $($live.Deployment)"
+    Invoke-Backup
+    $standalone = $live.Key
+    Assert-True ([IO.File]::Exists((Get-DeploymentPath $standalone))) "model-only save $($ui.Status.Text)"
+    Write-AtomicFile $authFile $a
+    Invoke-Backup
+    $localA = $live.Key
+    Assert-True ($localA -ne $standalone -and $live.Deployment -match 'ollalink.*test/local' -and $live.AccountKey -eq $first.Key) "new account row $($live.Deployment)"
+    Assert-True (!(Save-Deployment)) 'same deployment updates'
+    $cloudText = "model = 'cloud'`n[desktop]`nkeep = true"
+    Write-AtomicFile $configPath ([Text.Encoding]::UTF8.GetBytes($cloudText))
+    Invoke-Backup
+    $cloudA = $live.Key
+    Assert-True (!$live.External -and $cloudA -ne $localA -and $displayRows.Key -contains $localA) 'same user separate cloud profile'
+    Write-AtomicFile $authFile $b
+    Invoke-Backup
+    $cloudB = $live.Key
+    Assert-True ($cloudB -ne $cloudA -and $displayRows.Key -contains $cloudA -and $displayRows.Count -eq 4) "account mismatch creates a separate row $($displayRows.Count)"
+    $localPath = Join-Path $rootDir 'model-catalog-local.json'
+    Write-AtomicFile $localPath ([Text.Encoding]::UTF8.GetBytes('{}'))
+    $txn = Install-Deployment $live $localA
+    Show-Accounts
+    Assert-True ($live.Key -eq $localA -and (Get-LiveAccount).Key -eq $first.Key -and [IO.File]::ReadAllText($configPath) -ceq $restored) 'switch login and full config'
+    Assert-True ((Get-Sha256Hex ([IO.File]::ReadAllBytes($localPath))) -eq (Get-Sha256Hex $catalogBytes)) 'restore exact catalog'
+    Request-Limits -Manual
+    $count=0
+    while ($batch) {
+        Assert-True (!$displayRows[$batch.Next-1].Who.External) 'custom providers never queried'
+        $count++
+        Update-Batch
+    }
+    Assert-True ($count -eq 2) 'cloud only queries'
+    Undo-Deployment $txn
+    Assert-True ((Get-CurrentDeployment).Key -eq $cloudB -and [IO.File]::ReadAllText($configPath) -ceq $cloudText -and [IO.File]::ReadAllText($localPath) -eq '{}') 'rollback login config and catalog'
+    $legacy = New-Sample 'legacy'
+    $legacyId = (Read-Identity $legacy).Key
+    Add-PortableAccount $legacy
+    $toLocal = Install-Deployment (Get-CurrentDeployment) $localA
+    $toLegacy = Install-Deployment (Get-CurrentDeployment) $legacyId
+    Assert-True ((Get-CurrentDeployment).Key -eq $legacyId -and [IO.File]::ReadAllText($configPath).Contains('keep = true')) 'legacy account leaves local provider without losing desktop settings'
+    Undo-Deployment $toLegacy
+    Undo-Deployment $toLocal
+    $custom = @"
+model_provider = "custom"
+model = "example-model"
+[model_providers.custom]
+base_url = "https://gateway.example.invalid/v1?test=private"
+name = "APIKEY.FAN"
+[model_providers.ollalink]
+name = "OllaLink"
+"@
+    Write-AtomicFile $configPath ([Text.Encoding]::UTF8.GetBytes($custom))
+    Invoke-Backup
+    $customKey = $live.Key
+    $customRow = $ui.Rows.Children[[array]::IndexOf($displayRows.Key,$customKey)]
+    Assert-True ($live.Label -ceq 'APIKEY.FAN' -and !$live.Email -and $ui.Current.Text.Contains('APIKEY.FAN')) 'use active provider rather than stale ChatGPT login'
+    Assert-True ($customRow.FindName('Label').Text -ceq 'APIKEY.FAN' -and $customRow.FindName('Detail').Text.Contains('example-model')) 'custom card title and model'
+    Assert-True ((Get-SavedDeployment $customKey).Label -ceq 'APIKEY.FAN') 'provider name survives backup'
+    Write-AtomicFile $configPath ([Text.Encoding]::UTF8.GetBytes($custom.Replace('APIKEY.FAN','')))
+    $fallback = Get-CurrentDeployment
+    Assert-True ($fallback.Key -eq $customKey -and $fallback.Label -eq 'gateway.example.invalid') 'unnamed custom provider uses host only without changing identity'
+    $script:authFile = $oldAuthPath
+    $script:cacheDir = Join-Path $testRoot 'limits'
+    $script:rootDir = Split-Path $authFile
+    $script:vault=$original
     $short.Dispose(); $pw.Dispose(); $wrong.Dispose()
     $new = New-Sample 'alice' 'rotated'
     Write-AtomicFile $authFile $new
@@ -681,7 +792,7 @@ public static class CardDrag {
     Assert-True ($watchKey -eq $second.Key -and !$sessionTails.Count) 'account change resets watcher cursor'
     Stop-SessionWatch
     Assert-True (!$sessionWatch) 'watch disposed'
-    'PASS: offline quota, native card snapping, paging, lock, opaque hover, board switch, stable order, refresh controls, persistence, manual refresh, paired meters, countdown states, transfer password, authenticated import, batch merge, proxy, icon alignment, hover, pin, resize, restored board geometry, WPF layout, portable JSON, legacy import, all account queries, independent failures and cache, switch, rotation, rollback, timeout and corrupt backup'
+    'PASS: offline quota, native card snapping, paging, lock, opaque hover, board switch, stable order, refresh controls, persistence, manual refresh, paired meters, countdown states, transfer password, authenticated import, OllaLink backup and restore, deployment identity and rollback, batch merge, proxy, icon alignment, hover, pin, resize, restored board geometry, WPF layout, portable JSON, legacy import, all account queries, independent failures and cache, switch, rotation, rollback, timeout and corrupt backup'
 } finally {
     Stop-SessionWatch
     if ((Split-Path $testRoot -Leaf) -match '^codex-manager-test-[0-9a-f]{32}$' -and (Test-Path -LiteralPath $testRoot)) {

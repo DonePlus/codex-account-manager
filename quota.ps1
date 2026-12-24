@@ -175,7 +175,7 @@ function Update-LocalLimits([string[]]$Paths) {
     if (!$incremental) { $script:nextLocalRead=[DateTime]::UtcNow.AddSeconds(30) }
     if (!$live.UserId -or !$live.Workspace -or $pending -or $importJob) { return }
     try {
-        if ((Get-LiveAccount).Key -ne $live.Key) { return }
+        if ((Get-CurrentDeployment).Key -ne $live.Key) { return }
         $cached=Get-Limits $live.Key
         $after=[long]$cached.Time
         $anchorInfo=@{
@@ -208,7 +208,7 @@ function Update-LocalLimits([string[]]$Paths) {
             try { $candidate=Read-SessionLimits $file $live ([long]$cached.Time) $anchorInfo $cursor -Incremental:$incremental } catch { $retry=$true; continue }
             if ($candidate -and (!$best -or $candidate.TimeMs -gt $best.TimeMs)) { $best=$candidate; $after=$candidate.Time }
         }
-        if (($best -or $anchorInfo.Extras.Count -or $anchorInfo.Plan) -and (Get-LiveAccount).Key -eq $live.Key) {
+        if (($best -or $anchorInfo.Extras.Count -or $anchorInfo.Plan) -and (Get-CurrentDeployment).Key -eq $live.Key) {
             $data=if ($best) { $best.Data } else {
                 @{primary=$cached.Data.primary;secondary=$cached.Data.secondary;credits=$cached.Data.credits;planType=$cached.Data.planType}
             }
@@ -300,7 +300,8 @@ function Receive-LimitResult {
             }
             2 {
                 $account = $msg.result.account
-                if (!$account -or ($rpc.Who.Email -and $account.email -ne $rpc.Who.Email)) { throw '客户端账号不匹配或未登录。' }
+                if (!$account) { throw '客户端未返回 ChatGPT 登录，无法查询额度。' }
+                if ($rpc.Who.Email -and $account.email -ne $rpc.Who.Email) { throw '客户端与备份账号不同，未写入额度。请核对登录后重新备份。' }
                 $rpc.Plan=$account.planType
                 $p.StandardInput.WriteLine('{"id":3,"method":"account/rateLimits/read"}')
             }

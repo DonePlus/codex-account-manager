@@ -4,7 +4,7 @@ if ($PSVersionTable.PSEdition -ne 'Desktop') { throw '请使用 Windows PowerShe
 $compiler = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 $automation = [System.Management.Automation.PowerShell].Assembly.Location
 $assets = @(
-    'manager.ps1','account-core.ps1','quota.ps1','bulk.ps1','tray.ps1','board.ps1','codex-switch.ps1',
+    'manager.ps1','account-core.ps1','local-model.ps1','deployment.ps1','quota.ps1','bulk.ps1','tray.ps1','board.ps1','codex-switch.ps1',
     'transfer.ps1','transfer-ui.ps1','password.xaml','window.xaml','row.xaml','meter.xaml','board.xaml',
     'icons\manager.png','icons\manager.ico','icons\tray.ico','fonts\Archivo-Italic.ttf','fonts\archivo-OFL.txt'
 )

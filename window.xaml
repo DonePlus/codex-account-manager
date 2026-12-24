@@ -39,8 +39,8 @@
    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="12,0,24,0" VerticalAlignment="Center">
     <Button Name="Import" Content="解密导入"/><Button Name="Transfer" Content="打开加密包" ToolTip="更新全部已保存账号的传输包，并在文件夹中选中"/>
     <Button Name="Refresh" Content="刷新全部"/>
-    <Button Name="Backup" Padding="20,6,8,6" Background="#FFDF18" BorderBrush="#FFDF18" AutomationProperties.Name="备份当前账号">
-     <StackPanel Orientation="Horizontal"><TextBlock Text="备份当前账号" VerticalAlignment="Center"/>
+    <Button Name="Backup" Padding="20,6,8,6" Background="#FFDF18" BorderBrush="#FFDF18" AutomationProperties.Name="备份账号和部署" ToolTip="重新读取当前账号和部署。不同配置新增一行，相同配置更新备份。完整部署仅保存在本机。">
+     <StackPanel Orientation="Horizontal"><TextBlock Text="备份账号和部署" VerticalAlignment="Center"/>
       <Border Width="30" Height="30" CornerRadius="0" Background="#161A1C" Margin="16,0,0,0">
        <Viewbox Margin="5"><Canvas Width="24" Height="24"><Path Data="M12 2V8M12 16V22M2 12H8M16 12H22" Stroke="White" StrokeThickness="2"/><Path Data="M12 7L17 12L12 17L7 12Z" Fill="White"/></Canvas></Viewbox>
       </Border>
@@ -97,12 +97,16 @@
       </StackPanel>
      </Border>
     </Popup>
-    <Button Name="LocalMenu" Margin="10,0,0,0" MinHeight="30" Padding="10,2" FontSize="12" Content="本机明文  ▾">
+    <Button Name="LocalMenu" Margin="10,0,0,0" MinHeight="30" Padding="10,2" FontSize="12" Content="本机与模型  ▾">
      <Button.ContextMenu><ContextMenu>
        <MenuItem Header="打开本机明文目录"/>
        <Separator/>
        <MenuItem Header="旧版单个导入  ·  JSON"/>
        <MenuItem Header="旧版批量导入  ·  accounts 文件夹"/>
+       <Separator/>
+       <MenuItem Header="备份 OllaLink 本地模型" ToolTip="更新模型设置、网关密钥和模型目录备份；已设置传输密码时一并打包"/>
+       <MenuItem Header="恢复 OllaLink 本地模型"/>
+       <MenuItem Header="恢复当前部署的完整备份"/>
      </ContextMenu></Button.ContextMenu>
     </Button>
    </StackPanel>

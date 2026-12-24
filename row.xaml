@@ -27,7 +27,7 @@
    </StackPanel>
    </Viewbox>
    <Button Name="Action" Grid.Column="2" VerticalAlignment="Center" Margin="6,0" Padding="8,6" FontSize="18"
-           Content="切换" ToolTip="切换账号并启动 Codex" Background="#161A1C" BorderBrush="#161A1C" Foreground="White"/>
+           Content="切换" ToolTip="恢复所选账号及已备份的部署配置，并启动 Codex" Background="#161A1C" BorderBrush="#161A1C" Foreground="White"/>
    <Border Name="Active" Grid.Column="2" VerticalAlignment="Center" Margin="6,0" Height="48" Background="#FFDF18" Visibility="Collapsed">
     <TextBlock Text="使用中" FontSize="18" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center"/>
    </Border>
